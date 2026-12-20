@@ -226,6 +226,6 @@
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>CFBundleDisplayName</key>
-	<string>News</string>
+	<string>Briefing</string>
 </dict>
 </plist>
