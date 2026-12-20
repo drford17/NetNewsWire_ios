@@ -44,7 +44,7 @@ struct BriefingArticleView: View {
 	let related: [SidecarArticle]
 	let store: BriefingStore
 
-	@AppStorage("briefingTextSize") private var textSize: Double = 19
+	@AppStorage("briefingTextSize") private var textSize: Double = 18
 	@State private var blocks: [FullTextBlock] = []
 	@State private var isLoadingText = true
 	@State private var showReader = false
@@ -178,7 +178,7 @@ struct BriefingArticleView: View {
 		switch block.type {
 		case "heading":
 			Text(block.value)
-				.font(.system(size: textSize + 3, weight: .bold))
+				.font(.system(size: textSize + 3, weight: .semibold))
 				.foregroundStyle(.white)
 				.fixedSize(horizontal: false, vertical: true)
 		case "image":
@@ -187,9 +187,10 @@ struct BriefingArticleView: View {
 				.clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
 		default:
 			Text(block.value)
-				.font(.system(size: textSize, design: .serif))
-				.lineSpacing(textSize * 0.42)
-				.foregroundStyle(Color(white: 0.9))
+				.font(.system(size: textSize, weight: .regular))
+				.lineSpacing(textSize * 0.38)
+				.tracking(0.1)
+				.foregroundStyle(Color(white: 0.88))
 				.fixedSize(horizontal: false, vertical: true)
 				.textSelection(.enabled)
 		}
@@ -209,13 +210,42 @@ struct BriefingArticleView: View {
 		.disabled(article.articleURL == nil)
 	}
 
+	/// Drops what the page repeats from above: the headline (often with a kicker) and the hero photo.
+	private func cleaned(_ loaded: [FullTextBlock]) -> [FullTextBlock] {
+		let title = article.displayTitle.lowercased()
+		let heroName = article.imageURL.map { Self.imageName($0) }
+		var seenParagraph = false
+		return loaded.filter { block in
+			switch block.type {
+			case "heading":
+				let text = block.value.lowercased()
+				return seenParagraph || !(text.contains(title) || title.contains(text))
+			case "image":
+				guard let url = URL(string: block.value) else {
+					return false
+				}
+				if !seenParagraph {
+					return false // a picture before the first paragraph is the hero again
+				}
+				return Self.imageName(url) != heroName
+			default:
+				seenParagraph = true
+				return true
+			}
+		}
+	}
+
+	private static func imageName(_ url: URL) -> String {
+		url.deletingPathExtension().lastPathComponent.lowercased()
+	}
+
 	private func loadFullText() async {
 		isLoadingText = true
 		defer {
 			isLoadingText = false
 		}
 		do {
-			let loaded = try await store.fullText(for: article)
+			let loaded = cleaned(try await store.fullText(for: article))
 			// A short extract is usually a teaser or a paywall stub: use Reader instead.
 			let characters = loaded.filter { $0.type == "paragraph" }.reduce(0) { $0 + $1.value.count }
 			blocks = characters >= 600 ? loaded : []
