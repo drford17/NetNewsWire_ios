@@ -275,10 +275,24 @@ final class BriefingStore {
 
 // MARK: - Weather and markets
 
+/// Each part is decoded on its own, so one malformed part never hides the others.
 struct BriefingExtras: Decodable, Sendable {
 	let weather: BriefingWeather?
 	let markets: [MarketQuote]?
 	let marketSummary: String?
+
+	private enum CodingKeys: String, CodingKey {
+		case weather
+		case markets
+		case marketSummary
+	}
+
+	init(from decoder: Decoder) throws {
+		let container = try decoder.container(keyedBy: CodingKeys.self)
+		weather = try? container.decodeIfPresent(BriefingWeather.self, forKey: .weather)
+		markets = try? container.decodeIfPresent([MarketQuote].self, forKey: .markets)
+		marketSummary = try? container.decodeIfPresent(String.self, forKey: .marketSummary)
+	}
 }
 
 struct BriefingWeather: Decodable, Sendable {
