@@ -15,6 +15,7 @@ jobs:
     timeout-minutes: 60
     env:
       APP: at.dford.NetNewsWire.iOS
+      BUILD_NUMBER: ${{ github.run_number }}
     steps:
       - uses: actions/checkout@v4
       - name: Check secrets
@@ -76,13 +77,14 @@ jobs:
           PL
       - name: Generate SecretKey.swift (empty API keys)
         run: ./buildscripts/updateSecrets.sh
-      - name: Archive (Release, build ${{ github.run_number }})
+      - name: Archive (Release)
         run: |
           set -o pipefail
+          BUILD=$((2000 + BUILD_NUMBER)); echo "BUILD=$BUILD" >> $GITHUB_ENV; echo "build number $BUILD"
           xcodebuild archive -project NetNewsWire.xcodeproj -scheme NetNewsWire-iOS -configuration Release \
             -destination 'generic/platform=iOS' -archivePath build/News.xcarchive \
             OTHER_CODE_SIGN_FLAGS="--keychain $KC" \
-            CURRENT_PROJECT_VERSION=${{ github.run_number }} 2>&1 | tee archive.log | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
+            CURRENT_PROJECT_VERSION=$BUILD 2>&1 | tee archive.log | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
           grep -q "ARCHIVE SUCCEEDED" archive.log
       - name: Export IPA
         run: |
@@ -99,7 +101,7 @@ jobs:
             echo "::warning::upload attempt $i hit Apple server errors – retrying in 60 s"; sleep 60
           done
       - name: Wait until App Store Connect has the build
-        run: ASC_KEY_ID="$KID" ASC_ISSUER_ID="$ISS" ASC_KEY_FILE=~/.appstoreconnect/private_keys/AuthKey_$KID.p8 node ci/asc.mjs wait ${{ github.run_number }}
+        run: ASC_KEY_ID="$KID" ASC_ISSUER_ID="$ISS" ASC_KEY_FILE=~/.appstoreconnect/private_keys/AuthKey_$KID.p8 node ci/asc.mjs wait $BUILD
       - name: Hand build to internal testers
         run: ASC_KEY_ID="$KID" ASC_ISSUER_ID="$ISS" ASC_KEY_FILE=~/.appstoreconnect/private_keys/AuthKey_$KID.p8 node ci/asc.mjs status || true
       - name: Errors
