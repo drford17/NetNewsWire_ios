@@ -74,6 +74,8 @@ jobs:
             </dict>
           </dict></plist>
           PL
+      - name: Generate SecretKey.swift (empty API keys)
+        run: ./buildscripts/updateSecrets.sh
       - name: Archive (Release, build ${{ github.run_number }})
         run: |
           set -o pipefail
