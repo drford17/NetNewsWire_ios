@@ -1,0 +1,111 @@
+name: testflight
+# Push to main (or Run workflow) → archive NetNewsWire-iOS → sign via App Store Connect API → TestFlight (internal).
+# Repo secrets: ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8, TEAM_ID (same values as kick-ios).
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ['**.md', 'Technotes/**', 'Mac/**', 'Appcasts/**']
+concurrency:
+  group: testflight
+  cancel-in-progress: true
+jobs:
+  upload:
+    runs-on: macos-26
+    timeout-minutes: 60
+    env:
+      APP: at.dford.NetNewsWire.iOS
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check secrets
+        env: { K: "${{ secrets.ASC_KEY_ID }}", I: "${{ secrets.ASC_ISSUER_ID }}", P: "${{ secrets.ASC_KEY_P8 }}", T: "${{ secrets.TEAM_ID }}" }
+        run: |
+          for v in K I P T; do [ -n "${!v}" ] || { echo "::error::secret missing ($v)"; exit 1; }; done
+      - name: Select newest Xcode
+        run: |
+          X=$(ls -d /Applications/Xcode_*.app | grep -v beta | sort -V | tail -1); sudo xcode-select -s "$X"; xcodebuild -version
+      - name: Signing assets via App Store Connect API
+        env: { K: "${{ secrets.ASC_KEY_ID }}", I: "${{ secrets.ASC_ISSUER_ID }}", P: "${{ secrets.ASC_KEY_P8 }}", T: "${{ secrets.TEAM_ID }}" }
+        run: |
+          KID=$(echo "$K" | tr -d '[:space:]')
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s\n' "$P" | tr -d '\r' > ~/.appstoreconnect/private_keys/AuthKey_$KID.p8
+          { echo "KID=$KID"; echo "ISS=$(echo "$I" | tr -d '[:space:]')"; echo "TID=$(echo "$T" | tr -d '[:space:]')"; } >> $GITHUB_ENV
+          ASC_KEY_ID="$KID" ASC_ISSUER_ID="$I" ASC_KEY_FILE=~/.appstoreconnect/private_keys/AuthKey_$KID.p8 node ci/asc.mjs setup
+      - name: Keychain
+        run: |
+          KC=$RUNNER_TEMP/news.keychain-db
+          security create-keychain -p kickci "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p kickci "$KC"
+          security import "$P12" -k "$KC" -P kickci -T /usr/bin/codesign -T /usr/bin/security
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k kickci "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          security find-identity -v -p codesigning "$KC"
+          echo "KC=$KC" >> $GITHUB_ENV
+      - name: Manual signing per target
+        run: |
+          cat >> xcconfig/common/NetNewsWire_codesigning_common.xcconfig <<EOF
+
+          // CI
+          CODE_SIGN_STYLE = Manual
+          CODE_SIGN_IDENTITY[sdk=iphoneos*] = Apple Distribution
+          DEVELOPMENT_TEAM = $TID
+          EOF
+          echo "PROVISIONING_PROFILE_SPECIFIER = $PROFILE_APP"    >> xcconfig/NetNewsWire_iOSapp_target.xcconfig
+          echo "PROVISIONING_PROFILE_SPECIFIER = $PROFILE_WIDGET" >> xcconfig/NetNewsWire_iOSwidgetextension_target.xcconfig
+          echo "PROVISIONING_PROFILE_SPECIFIER = $PROFILE_SHARE"  >> xcconfig/NetNewsWire_iOSshareextension_target.xcconfig
+          cat > /tmp/ExportOptions.plist <<PL
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>signingStyle</key><string>manual</string>
+            <key>signingCertificate</key><string>Apple Distribution</string>
+            <key>teamID</key><string>$TID</string>
+            <key>uploadSymbols</key><true/>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>testFlightInternalTestingOnly</key><true/>
+            <key>provisioningProfiles</key><dict>
+              <key>$APP</key><string>$PROFILE_APP</string>
+              <key>$APP.SpringboardWidgets</key><string>$PROFILE_WIDGET</string>
+              <key>$APP.Share-Extension</key><string>$PROFILE_SHARE</string>
+            </dict>
+          </dict></plist>
+          PL
+      - name: Archive (Release, build ${{ github.run_number }})
+        run: |
+          set -o pipefail
+          xcodebuild archive -project NetNewsWire.xcodeproj -scheme NetNewsWire-iOS -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/News.xcarchive \
+            OTHER_CODE_SIGN_FLAGS="--keychain $KC" \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} 2>&1 | tee archive.log | grep -E "error:|ARCHIVE (SUCCEEDED|FAILED)" || true
+          grep -q "ARCHIVE SUCCEEDED" archive.log
+      - name: Export IPA
+        run: |
+          set -o pipefail
+          xcodebuild -exportArchive -archivePath build/News.xcarchive -exportOptionsPlist /tmp/ExportOptions.plist \
+            -exportPath build/export 2>&1 | tee export.log | tail -15
+          ls -la build/export/*.ipa
+      - name: Upload to TestFlight
+        run: |
+          for i in 1 2 3; do
+            xcrun altool --upload-app -f build/export/*.ipa -t ios --apiKey "$KID" --apiIssuer "$ISS" --output-format normal 2>&1 | tee upload.log | tail -20
+            if grep -qiE "No errors uploading|UPLOAD SUCCEEDED" upload.log && ! grep -qE "status code 5[0-9][0-9]" upload.log; then break; fi
+            if grep -qiE "ENTITY_ERROR.ATTRIBUTE.INVALID.DUPLICATE|already been uploaded|bundle version must be higher" upload.log; then echo "build already at Apple"; break; fi
+            echo "::warning::upload attempt $i hit Apple server errors – retrying in 60 s"; sleep 60
+          done
+      - name: Wait until App Store Connect has the build
+        run: ASC_KEY_ID="$KID" ASC_ISSUER_ID="$ISS" ASC_KEY_FILE=~/.appstoreconnect/private_keys/AuthKey_$KID.p8 node ci/asc.mjs wait ${{ github.run_number }}
+      - name: Hand build to internal testers
+        run: ASC_KEY_ID="$KID" ASC_ISSUER_ID="$ISS" ASC_KEY_FILE=~/.appstoreconnect/private_keys/AuthKey_$KID.p8 node ci/asc.mjs status || true
+      - name: Errors
+        if: failure()
+        run: grep -hE "error:|Error Domain|ITMS-|ERROR" archive.log export.log upload.log 2>/dev/null | sort -u | head -40 || true
+      - name: Clean up
+        if: always()
+        run: |
+          [ -n "$KID" ] && ASC_KEY_ID="$KID" ASC_ISSUER_ID="$ISS" ASC_KEY_FILE=~/.appstoreconnect/private_keys/AuthKey_$KID.p8 node ci/asc.mjs cleanup || true
+          [ -n "$KC" ] && security delete-keychain "$KC" || true
+          rm -rf ~/.appstoreconnect /tmp/sign
