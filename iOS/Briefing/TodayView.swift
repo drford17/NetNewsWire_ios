@@ -107,7 +107,7 @@ struct TodayView: View {
 
 	private var header: some View {
 		VStack(alignment: .leading, spacing: 2) {
-			Text(Date.now.formatted(.dateTime.weekday(.wide).day().month(.wide)))
+			Text(Date.now.formatted(Date.FormatStyle(locale: Locale(identifier: "de_AT")).weekday(.wide).day().month(.wide)))
 				.font(.subheadline.weight(.semibold))
 				.foregroundStyle(BriefingStyle.secondaryText)
 				.textCase(.uppercase)

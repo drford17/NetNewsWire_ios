@@ -17,6 +17,8 @@ struct SidecarArticle: Decodable, Identifiable, Hashable, Sendable {
 	let summary: [String]?
 	let priority: Int?
 	let topic: String?
+	/// URL of the lead article of the same event, as grouped by the sidecar's AI.
+	let story: String?
 
 	var id: String { url }
 	var displayTitle: String { title ?? url }
@@ -31,9 +33,38 @@ struct SidecarArticle: Decodable, Identifiable, Hashable, Sendable {
 		}
 		if let published {
 			let date = Date(timeIntervalSince1970: TimeInterval(published))
-			parts.append(date.formatted(.relative(presentation: .named)))
+			var style = Date.RelativeFormatStyle(presentation: .named)
+			style.locale = Locale(identifier: "de_AT")
+			parts.append(style.format(date))
 		}
 		return parts.joined(separator: " · ")
+	}
+
+	func withImage(_ newImage: String?) -> SidecarArticle {
+		SidecarArticle(url: url, feed: feed, title: title, published: published, image: newImage, summary: summary, priority: priority, topic: topic, story: story)
+	}
+
+	/// Distinctive word stems of the German AI summary (plus title), used to spot the same story from several sources.
+	var storyTokens: Set<String> {
+		let text = (bullets + [title ?? ""]).joined(separator: " ").lowercased()
+		let words = text.split { !$0.isLetter && !$0.isNumber }
+		return Set(words.filter { $0.count >= 5 }.map { String($0.prefix(6)) }).subtracting(Self.stopStems)
+	}
+
+	private static let stopStems: Set<String> = [
+		"werden", "wurden", "worden", "sollen", "sollte", "können", "konnte", "nachde", "zwisch", "bereit",
+		"dieser", "dieses", "diesem", "einige", "seiner", "seinen", "ihrer", "ihren", "sowie", "laut", "angabe",
+		"berich", "erneut", "aktuel", "zudem", "jedoch", "allerd", "weiter", "unter", "gegen", "damit", "dabei",
+		"about", "after", "which", "their", "there", "would", "could", "people"
+	]
+
+	func isSameStory(as other: Set<String>, ownTokens: Set<String>) -> Bool {
+		let shared = ownTokens.intersection(other).count
+		let smaller = min(ownTokens.count, other.count)
+		guard smaller >= 4 else {
+			return false
+		}
+		return shared >= 3 && Double(shared) / Double(smaller) >= 0.34
 	}
 }
 
@@ -66,7 +97,10 @@ final class BriefingStore {
 		}
 	}
 
+	/// One entry per story (duplicates from other sources folded in), highest priority first.
 	private(set) var articles: [SidecarArticle] = []
+	/// Other sources covering the same story, keyed by the story's lead article.
+	private var coverage: [String: [SidecarArticle]] = [:]
 	private(set) var isLoading = false
 	private(set) var errorMessage: String?
 
@@ -79,8 +113,9 @@ final class BriefingStore {
 		!token.isEmpty && URL(string: serverURL) != nil
 	}
 
+	/// The most important story that has a picture (among the top three), else the most important one.
 	var topStory: SidecarArticle? {
-		articles.first
+		articles.prefix(3).first { $0.imageURL != nil } ?? articles.first
 	}
 
 	/// The five most important stories, one line each, for the briefing card.
@@ -92,8 +127,55 @@ final class BriefingStore {
 		articles.filter { $0.topic == topic.rawValue && $0.id != topStory?.id }
 	}
 
+	/// Other sources on the same story first, then more from the same topic.
 	func related(to article: SidecarArticle) -> [SidecarArticle] {
-		Array(articles.filter { $0.topic == article.topic && $0.id != article.id }.prefix(3))
+		let sameStory = coverage[article.id] ?? []
+		let sameTopic = articles.filter { $0.topic == article.topic && $0.id != article.id }
+		return Array((sameStory + sameTopic).prefix(4))
+	}
+
+	/// Drops placeholder pictures (the same image on many articles, e.g. ORF's default),
+	/// folds the same story from several sources into one, and lends a picture to a lead without one.
+	static func curate(_ raw: [SidecarArticle]) -> (stories: [SidecarArticle], coverage: [String: [SidecarArticle]]) {
+		var imageCounts: [String: Int] = [:]
+		for article in raw {
+			if let image = article.image {
+				imageCounts[image, default: 0] += 1
+			}
+		}
+		let cleaned = raw.map { article in
+			guard let image = article.image, imageCounts[image, default: 0] < 3 else {
+				return article.withImage(nil)
+			}
+			return article
+		}
+
+		var stories: [SidecarArticle] = []
+		var storyTokens: [Set<String>] = []
+		var coverage: [String: [SidecarArticle]] = [:]
+		var indexByStory: [String: Int] = [:]
+
+		for article in cleaned {
+			let key = article.story ?? article.url
+			let tokens = article.storyTokens
+			// The sidecar's grouping first; word overlap only for articles it has not grouped.
+			let index = indexByStory[key] ?? (article.story == nil || article.story == article.url
+				? storyTokens.firstIndex(where: { article.isSameStory(as: $0, ownTokens: tokens) })
+				: nil)
+			if let index {
+				let lead = stories[index]
+				coverage[lead.id, default: []].append(article)
+				if lead.image == nil, let image = article.image {
+					stories[index] = lead.withImage(image)
+				}
+				indexByStory[key] = index
+			} else {
+				stories.append(article)
+				storyTokens.append(tokens)
+				indexByStory[key] = stories.count - 1
+			}
+		}
+		return (stories, coverage)
 	}
 
 	func refresh() async {
@@ -106,7 +188,9 @@ final class BriefingStore {
 			isLoading = false
 		}
 		do {
-			articles = try await fetch(hours: 36, limit: 150, topic: nil)
+			let curated = Self.curate(try await fetch(hours: 36, limit: 200, topic: nil))
+			articles = curated.stories
+			coverage = curated.coverage
 			errorMessage = nil
 		} catch {
 			errorMessage = error.localizedDescription

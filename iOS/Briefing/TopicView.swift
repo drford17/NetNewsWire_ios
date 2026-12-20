@@ -107,7 +107,7 @@ struct TopicView: View {
 			isLoading = false
 		}
 		do {
-			articles = try await store.fetch(hours: 72, limit: 60, topic: topic.rawValue)
+			articles = BriefingStore.curate(try await store.fetch(hours: 72, limit: 80, topic: topic.rawValue)).stories
 			errorMessage = nil
 		} catch {
 			errorMessage = error.localizedDescription
