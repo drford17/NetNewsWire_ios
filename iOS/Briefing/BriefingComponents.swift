@@ -231,7 +231,7 @@ struct ReaderView: UIViewControllerRepresentable {
 	}
 
 	@MainActor
-	final class Coordinator: NSObject, SFSafariViewControllerDelegate {
+	final class Coordinator: NSObject, @preconcurrency SFSafariViewControllerDelegate {
 		let onDone: @MainActor () -> Void
 
 		init(onDone: @escaping @MainActor () -> Void) {
