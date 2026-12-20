@@ -16,11 +16,12 @@ struct TopicView: View {
 	@State private var isLoading = true
 
 	private var grid: [SidecarArticle] {
-		Array(articles.dropFirst().prefix(4))
+		Array(articles.dropFirst().filter { $0.imageURL != nil }.prefix(4))
 	}
 
 	private var rows: [SidecarArticle] {
-		Array(articles.dropFirst(5))
+		let shown = Set(grid.map(\.id) + [articles.first?.id].compactMap { $0 })
+		return articles.filter { !shown.contains($0.id) }
 	}
 
 	var body: some View {

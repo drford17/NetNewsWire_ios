@@ -175,12 +175,14 @@ private struct TopicSection: View {
 	let articles: [SidecarArticle]
 	let extras: BriefingExtras?
 
+	/// Big photo tiles only for articles that have a photo.
 	private var tiles: [SidecarArticle] {
-		Array(articles.prefix(2))
+		Array(articles.filter { $0.imageURL != nil }.prefix(2))
 	}
 
 	private var rows: [SidecarArticle] {
-		Array(articles.dropFirst(2).prefix(3))
+		let tileIDs = Set(tiles.map(\.id))
+		return Array(articles.filter { !tileIDs.contains($0.id) }.prefix(tiles.isEmpty ? 4 : 3))
 	}
 
 	var body: some View {

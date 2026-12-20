@@ -80,6 +80,12 @@ struct BriefingArticleView: View {
 						.font(.system(size: 28, weight: .heavy))
 						.foregroundStyle(.white)
 						.fixedSize(horizontal: false, vertical: true)
+					if let original = article.originalTitle {
+						Text(original)
+							.font(.subheadline)
+							.foregroundStyle(BriefingStyle.secondaryText)
+							.fixedSize(horizontal: false, vertical: true)
+					}
 				}
 				.padding(.horizontal, 20)
 				.padding(.top, 4)
@@ -230,14 +236,14 @@ struct BriefingArticleView: View {
 
 	/// Drops what the page repeats from above: the headline (often with a kicker) and the hero photo.
 	private func cleaned(_ loaded: [FullTextBlock]) -> [FullTextBlock] {
-		let title = article.displayTitle.lowercased()
+		let titles = [article.displayTitle, article.originalTitle].compactMap { $0?.lowercased() }
 		let heroName = article.imageURL.map { Self.imageName($0) }
 		var seenParagraph = false
 		return loaded.filter { block in
 			switch block.type {
 			case "heading":
 				let text = block.value.lowercased()
-				return seenParagraph || !(text.contains(title) || title.contains(text))
+				return seenParagraph || !titles.contains { text.contains($0) || $0.contains(text) }
 			case "image":
 				guard let url = URL(string: block.value) else {
 					return false

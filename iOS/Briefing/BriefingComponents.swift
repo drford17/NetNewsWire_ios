@@ -203,9 +203,11 @@ struct RowCard: View {
 					.multilineTextAlignment(.leading)
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
-			ArticleImage(url: article.imageURL, tint: tint)
-				.frame(width: 84, height: 84)
-				.clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+			if article.imageURL != nil {
+				ArticleImage(url: article.imageURL, tint: tint)
+					.frame(width: 84, height: 84)
+					.clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+			}
 		}
 		.padding(12)
 		.contentShape(Rectangle())

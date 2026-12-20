@@ -19,9 +19,18 @@ struct SidecarArticle: Decodable, Identifiable, Hashable, Sendable {
 	let topic: String?
 	/// URL of the lead article of the same event, as grouped by the sidecar's AI.
 	let story: String?
+	/// German headline written by the sidecar's AI (same as the title for German articles).
+	let titleDe: String?
 
 	var id: String { url }
-	var displayTitle: String { title ?? url }
+	var displayTitle: String { titleDe ?? title ?? url }
+	/// The original headline when it differs from the German one shown.
+	var originalTitle: String? {
+		guard let title, let titleDe, title != titleDe else {
+			return nil
+		}
+		return title
+	}
 	var bullets: [String] { summary ?? [] }
 	var imageURL: URL? { image.flatMap { URL(string: $0) } }
 	var articleURL: URL? { URL(string: url) }
@@ -41,7 +50,7 @@ struct SidecarArticle: Decodable, Identifiable, Hashable, Sendable {
 	}
 
 	func withImage(_ newImage: String?) -> SidecarArticle {
-		SidecarArticle(url: url, feed: feed, title: title, published: published, image: newImage, summary: summary, priority: priority, topic: topic, story: story)
+		SidecarArticle(url: url, feed: feed, title: title, published: published, image: newImage, summary: summary, priority: priority, topic: topic, story: story, titleDe: titleDe)
 	}
 
 	/// Distinctive word stems of the German AI summary (plus title), used to spot the same story from several sources.
