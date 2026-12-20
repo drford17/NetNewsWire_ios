@@ -103,6 +103,7 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		super.viewDidLoad()
 		registerForNotifications()
 		configureCurrentActivityButton()
+		configureTodayButton()
 		configureCollectionView()
 		configureDiffableDataSource()
 		collectionView.dragDelegate = self
@@ -134,6 +135,16 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 			let tapGestureRecognizer = UITapGestureRecognizer(target: self, action: #selector(showCurrentActivity(_:)))
 			refreshProgressView.addGestureRecognizer(tapGestureRecognizer)
 		}
+	}
+
+	func configureTodayButton() {
+		let button = UIBarButtonItem(image: UIImage(systemName: "newspaper"), style: .plain, target: self, action: #selector(showToday(_:)))
+		button.accessibilityLabel = NSLocalizedString("Today", comment: "Today briefing")
+		navigationItem.leftBarButtonItem = button
+	}
+
+	@objc func showToday(_ sender: Any?) {
+		TodayPresenter.present(from: self)
 	}
 
 	@objc func activityDidChange(_ note: Notification) {
@@ -180,6 +191,7 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	override func viewDidAppear(_ animated: Bool) {
 		super.viewDidAppear(animated)
 		self.deselectIfNeccessary()
+		TodayPresenter.presentOnLaunchIfNeeded(from: self)
 	}
 
 	func deselectIfNeccessary() {

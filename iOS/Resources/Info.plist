@@ -221,5 +221,11 @@
 	<string>NetNewsWire (RSS Reader; https://netnewswire.com/)</string>
 	<key>UserAgentExtended</key>
 	<string>NetNewsWire (RSS Reader; https://netnewswire.com/; [platform]; [version] ([build]))</string>
+	<key>UIUserInterfaceStyle</key>
+	<string>Dark</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>CFBundleDisplayName</key>
+	<string>News</string>
 </dict>
 </plist>
