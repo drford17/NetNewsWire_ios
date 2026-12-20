@@ -13,29 +13,25 @@ struct FullTextBlock: Decodable, Hashable, Sendable {
 	let value: String
 }
 
-private struct FullTextResponse: Decodable, Sendable {
+struct FullTextResponse: Decodable, Sendable {
 	let blocks: [FullTextBlock]
+	let translated: Bool?
 }
 
 extension BriefingStore {
 
-	func fullText(for article: SidecarArticle) async throws -> [FullTextBlock] {
-		guard var components = URLComponents(string: serverURL) else {
-			throw URLError(.badURL)
-		}
-		components.path = "/v1/fulltext"
-		components.queryItems = [URLQueryItem(name: "url", value: article.url)]
-		guard let url = components.url else {
-			throw URLError(.badURL)
-		}
-		var request = URLRequest(url: url)
-		request.timeoutInterval = 30
-		request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
-		let (data, response) = try await URLSession.shared.data(for: request)
+	/// Full article text; with `german` an English article comes back translated (done once on the sidecar, then cached).
+	func fullText(for article: SidecarArticle, german: Bool) async throws -> FullTextResponse {
+		var urlRequest = try request(path: "/v1/fulltext", query: [
+			URLQueryItem(name: "url", value: article.url),
+			URLQueryItem(name: "lang", value: german ? "de" : "")
+		])
+		urlRequest.timeoutInterval = german ? 120 : 30
+		let (data, response) = try await URLSession.shared.data(for: urlRequest)
 		if let http = response as? HTTPURLResponse, http.statusCode != 200 {
 			throw URLError(.badServerResponse)
 		}
-		return try JSONDecoder().decode(FullTextResponse.self, from: data).blocks
+		return try JSONDecoder().decode(FullTextResponse.self, from: data)
 	}
 }
 
@@ -49,6 +45,8 @@ struct BriefingArticleView: View {
 	@State private var isLoadingText = true
 	@State private var showReader = false
 	@State private var showTextSize = false
+	@State private var showOriginal = false
+	@State private var isTranslated = false
 
 	private var tint: Color {
 		BriefingTopic.tint(for: article.topic)
@@ -146,8 +144,11 @@ struct BriefingArticleView: View {
 				.ignoresSafeArea()
 			}
 		}
-		.task(id: article.id) {
+		.task(id: "\(article.id)|\(showOriginal)") {
 			await loadFullText()
+		}
+		.task(id: article.id) {
+			await store.markRead(article)
 		}
 	}
 
@@ -164,6 +165,9 @@ struct BriefingArticleView: View {
 			readerButton(title: String(localized: "Ganzen Artikel lesen"))
 		} else {
 			VStack(alignment: .leading, spacing: textSize * 0.9) {
+				if isTranslated || showOriginal {
+					languageToggle
+				}
 				ForEach(Array(blocks.enumerated()), id: \.offset) { _, block in
 					blockView(block)
 				}
@@ -194,6 +198,20 @@ struct BriefingArticleView: View {
 				.fixedSize(horizontal: false, vertical: true)
 				.textSelection(.enabled)
 		}
+	}
+
+	private var languageToggle: some View {
+		Button {
+			showOriginal.toggle()
+		} label: {
+			HStack(spacing: 6) {
+				Image(systemName: "character.bubble")
+				Text(showOriginal ? "Original · Auf Deutsch lesen" : "Automatisch übersetzt · Original anzeigen")
+			}
+			.font(.footnote.weight(.semibold))
+			.foregroundStyle(BriefingStyle.secondaryText)
+		}
+		.buttonStyle(.plain)
 	}
 
 	private func readerButton(title: String) -> some View {
@@ -245,7 +263,9 @@ struct BriefingArticleView: View {
 			isLoadingText = false
 		}
 		do {
-			let loaded = cleaned(try await store.fullText(for: article))
+			let response = try await store.fullText(for: article, german: !showOriginal)
+			let loaded = cleaned(response.blocks)
+			isTranslated = response.translated ?? false
 			// A short extract is usually a teaser or a paywall stub: use Reader instead.
 			let characters = loaded.filter { $0.type == "paragraph" }.reduce(0) { $0 + $1.value.count }
 			blocks = characters >= 600 ? loaded : []

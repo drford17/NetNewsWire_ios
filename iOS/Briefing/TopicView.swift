@@ -46,6 +46,10 @@ struct TopicView: View {
 						.foregroundStyle(BriefingStyle.secondaryText)
 				}
 
+				if topic == .wirtschaft, let quotes = store.extras?.markets, !quotes.isEmpty {
+					MarketsCard(quotes: quotes, summary: store.extras?.marketSummary)
+				}
+
 				if let cover = articles.first {
 					NavigationLink(value: cover) {
 						CoverCard(article: cover)

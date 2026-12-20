@@ -71,6 +71,7 @@ struct SidecarArticle: Decodable, Identifiable, Hashable, Sendable {
 enum BriefingTopic: String, CaseIterable, Identifiable, Hashable, Sendable {
 	case welt = "Welt"
 	case oesterreich = "Österreich"
+	case wirtschaft = "Wirtschaft"
 	case ios = "iOS"
 	case android = "Android"
 	case kodi = "Kodi"
@@ -103,6 +104,7 @@ final class BriefingStore {
 	private var coverage: [String: [SidecarArticle]] = [:]
 	private(set) var isLoading = false
 	private(set) var errorMessage: String?
+	private(set) var extras: BriefingExtras?
 
 	init() {
 		serverURL = UserDefaults.standard.string(forKey: Self.urlKey) ?? "http://192.168.0.10:8099"
@@ -188,16 +190,17 @@ final class BriefingStore {
 			isLoading = false
 		}
 		do {
-			let curated = Self.curate(try await fetch(hours: 36, limit: 200, topic: nil))
+			let curated = Self.curate(try await fetch(hours: 36, limit: 200, topic: nil, unread: true))
 			articles = curated.stories
 			coverage = curated.coverage
 			errorMessage = nil
+			extras = try? await fetchExtras()
 		} catch {
 			errorMessage = error.localizedDescription
 		}
 	}
 
-	func fetch(hours: Int, limit: Int, topic: String?) async throws -> [SidecarArticle] {
+	func fetch(hours: Int, limit: Int, topic: String?, unread: Bool = false) async throws -> [SidecarArticle] {
 		guard var components = URLComponents(string: serverURL) else {
 			throw URLError(.badURL)
 		}
@@ -208,6 +211,9 @@ final class BriefingStore {
 		]
 		if let topic {
 			queryItems.append(URLQueryItem(name: "topic", value: topic))
+		}
+		if unread {
+			queryItems.append(URLQueryItem(name: "unread", value: "true"))
 		}
 		components.queryItems = queryItems
 		guard let url = components.url else {
@@ -222,4 +228,73 @@ final class BriefingStore {
 		}
 		return try JSONDecoder().decode([SidecarArticle].self, from: data)
 	}
+
+	func request(path: String, query: [URLQueryItem] = []) throws -> URLRequest {
+		guard var components = URLComponents(string: serverURL) else {
+			throw URLError(.badURL)
+		}
+		components.path = path
+		if !query.isEmpty {
+			components.queryItems = query
+		}
+		guard let url = components.url else {
+			throw URLError(.badURL)
+		}
+		var request = URLRequest(url: url)
+		request.timeoutInterval = 30
+		request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+		return request
+	}
+
+	func fetchExtras() async throws -> BriefingExtras {
+		let (data, _) = try await URLSession.shared.data(for: try request(path: "/v1/extras"))
+		return try JSONDecoder().decode(BriefingExtras.self, from: data)
+	}
+
+	/// Marks the article and the other sources on the same story as read in FreshRSS (and so in NetNewsWire).
+	func markRead(_ article: SidecarArticle) async {
+		let urls = [article.url] + (coverage[article.id] ?? []).map(\.url)
+		guard var urlRequest = try? request(path: "/v1/read"), let body = try? JSONEncoder().encode(["urls": urls]) else {
+			return
+		}
+		urlRequest.httpMethod = "POST"
+		urlRequest.setValue("application/json", forHTTPHeaderField: "Content-Type")
+		urlRequest.httpBody = body
+		_ = try? await URLSession.shared.data(for: urlRequest)
+	}
+}
+
+// MARK: - Weather and markets
+
+struct BriefingExtras: Decodable, Sendable {
+	let weather: BriefingWeather?
+	let markets: [MarketQuote]?
+	let marketSummary: String?
+}
+
+struct BriefingWeather: Decodable, Sendable {
+	let temperature: Double
+	let feelsLike: Double?
+	let code: Int
+	let wind: Double?
+	let days: [WeatherDay]
+}
+
+struct WeatherDay: Decodable, Sendable, Identifiable {
+	let date: String
+	let code: Int
+	let high: Double
+	let low: Double
+	let rain: Int?
+
+	var id: String { date }
+}
+
+struct MarketQuote: Decodable, Sendable, Identifiable {
+	let name: String
+	let symbol: String
+	let price: Double
+	let changePct: Double
+
+	var id: String { symbol }
 }

@@ -24,6 +24,8 @@ extension BriefingTopic {
 			.orange
 		case .oesterreich:
 			Color(red: 1.0, green: 0.27, blue: 0.23)
+		case .wirtschaft:
+			.mint
 		case .ios:
 			.blue
 		case .android:
@@ -39,6 +41,8 @@ extension BriefingTopic {
 			"globe.europe.africa.fill"
 		case .oesterreich:
 			"building.columns.fill"
+		case .wirtschaft:
+			"chart.line.uptrend.xyaxis"
 		case .ios:
 			"iphone"
 		case .android:

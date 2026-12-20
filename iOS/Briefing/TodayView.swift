@@ -19,6 +19,12 @@ struct TodayView: View {
 				LazyVStack(alignment: .leading, spacing: 0) {
 					header
 
+					if let weather = store.extras?.weather {
+						WeatherCard(weather: weather)
+							.padding(.horizontal, 16)
+							.padding(.top, 14)
+					}
+
 					if let message = store.errorMessage {
 						StatusCard(message: message) {
 							showSettings = true
@@ -47,8 +53,9 @@ struct TodayView: View {
 
 					ForEach(BriefingTopic.allCases) { topic in
 						let items = store.articles(for: topic)
-						if !items.isEmpty {
-							TopicSection(topic: topic, articles: items)
+						let markets = topic == .wirtschaft ? store.extras : nil
+						if !items.isEmpty || !(markets?.markets ?? []).isEmpty {
+							TopicSection(topic: topic, articles: items, extras: markets)
 								.padding(.top, 28)
 						}
 					}
@@ -166,6 +173,7 @@ private struct BriefingCard: View {
 private struct TopicSection: View {
 	let topic: BriefingTopic
 	let articles: [SidecarArticle]
+	let extras: BriefingExtras?
 
 	private var tiles: [SidecarArticle] {
 		Array(articles.prefix(2))
@@ -187,6 +195,10 @@ private struct TopicSection: View {
 				}
 			}
 			.padding(.horizontal, 4)
+
+			if let quotes = extras?.markets, !quotes.isEmpty {
+				MarketsCard(quotes: quotes, summary: extras?.marketSummary)
+			}
 
 			if tiles.count == 2 {
 				HStack(alignment: .top, spacing: 12) {
