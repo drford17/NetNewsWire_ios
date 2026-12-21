@@ -150,37 +150,34 @@ struct WeatherCard: View {
 	}
 }
 
-/// Market tiles (two per row) plus the AI explanation of what is moving and why.
+/// Market list in the style of Apple Stocks (name, day curve, price and change) plus the AI explanation.
 struct MarketsCard: View {
 	let quotes: [MarketQuote]
+	let brief: MarketBrief?
 	let summary: String?
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 14) {
-			TwoColumnGrid(quotes, spacing: 10) { quote in
-				QuoteTile(quote: quote)
+		VStack(alignment: .leading, spacing: 0) {
+			ForEach(Array(quotes.enumerated()), id: \.element.id) { index, quote in
+				if index > 0 {
+					Divider()
+						.overlay(Color(white: 0.2))
+				}
+				QuoteRow(quote: quote)
 			}
 
-			if let summary, !summary.isEmpty {
-				VStack(alignment: .leading, spacing: 8) {
-					HStack(spacing: 8) {
-						Image(systemName: "sparkles")
-						Text("Was an den Märkten passiert")
-					}
-					.font(.footnote.weight(.bold))
-					.foregroundStyle(BriefingTopic.wirtschaft.tint)
-					Text(summary)
-						.font(.callout)
-						.lineSpacing(3)
-						.foregroundStyle(Color(white: 0.9))
-						.fixedSize(horizontal: false, vertical: true)
-				}
-				.padding(.top, 2)
+			if let brief, !brief.headline.isEmpty || !brief.points.isEmpty {
+				MarketBriefView(brief: brief)
+					.padding(.top, 18)
+			} else if let summary, !summary.isEmpty {
+				MarketBriefView(brief: MarketBrief(headline: "", points: [summary]))
+					.padding(.top, 18)
 			}
 
 			Text("Kurse verzögert · keine Anlageberatung")
 				.font(.caption2)
 				.foregroundStyle(BriefingStyle.secondaryText)
+				.padding(.top, 14)
 		}
 		.padding(16)
 		.background(BriefingStyle.card)
@@ -188,34 +185,143 @@ struct MarketsCard: View {
 	}
 }
 
-private struct QuoteTile: View {
+private struct QuoteRow: View {
 	let quote: MarketQuote
 
-	private var isUp: Bool {
-		quote.changePct >= 0
+	private static let locale = Locale(identifier: "de_AT")
+
+	private var tint: Color {
+		quote.changePct >= 0 ? Color(red: 0.2, green: 0.78, blue: 0.35) : Color(red: 1.0, green: 0.27, blue: 0.23)
 	}
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 4) {
+		HStack(spacing: 12) {
 			Text(quote.name)
-				.font(.footnote.weight(.semibold))
+				.font(.body.weight(.semibold))
 				.foregroundStyle(.white)
-				.lineLimit(1)
-			Text(quote.price.formatted(.number.precision(.fractionLength(quote.price < 10 ? 4 : 2)).locale(Locale(identifier: "de_AT"))))
-				.font(.subheadline.monospacedDigit())
-				.foregroundStyle(Color(white: 0.85))
 				.lineLimit(1)
 				.minimumScaleFactor(0.8)
-			Text((quote.changePct / 100).formatted(.percent.precision(.fractionLength(2)).sign(strategy: .always()).locale(Locale(identifier: "de_AT"))))
-				.font(.footnote.weight(.semibold).monospacedDigit())
-				.padding(.horizontal, 7)
-				.padding(.vertical, 2)
-				.background((isUp ? Color.green : Color.red).opacity(0.85), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-				.foregroundStyle(.white)
+				.frame(maxWidth: .infinity, alignment: .leading)
+
+			Sparkline(points: quote.points ?? [], baseline: quote.previousClose, color: tint)
+				.frame(width: 76, height: 30)
+
+			VStack(alignment: .trailing, spacing: 4) {
+				Text(quote.price.formatted(.number.precision(.fractionLength(quote.price < 10 ? 4 : 2)).locale(Self.locale)))
+					.font(.subheadline.weight(.semibold).monospacedDigit())
+					.foregroundStyle(.white)
+					.lineLimit(1)
+				Text((quote.changePct / 100).formatted(.percent.precision(.fractionLength(2)).sign(strategy: .always()).locale(Self.locale)))
+					.font(.caption.weight(.bold).monospacedDigit())
+					.foregroundStyle(.white)
+					.frame(minWidth: 64, alignment: .trailing)
+					.padding(.horizontal, 6)
+					.padding(.vertical, 3)
+					.background(tint, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+			}
+			.frame(width: 104, alignment: .trailing)
 		}
-		.frame(maxWidth: .infinity, alignment: .leading)
-		.padding(10)
-		.background(BriefingStyle.cardRaised.opacity(0.6))
-		.clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+		.padding(.vertical, 10)
+	}
+}
+
+/// Day curve with a dotted line at yesterday's close, like Apple Stocks.
+struct Sparkline: View {
+	let points: [Double]
+	let baseline: Double?
+	let color: Color
+
+	var body: some View {
+		GeometryReader { geometry in
+			if points.count > 1 {
+				ZStack {
+					if let baseline {
+						baselinePath(baseline, in: geometry.size)
+							.stroke(Color(white: 0.45), style: StrokeStyle(lineWidth: 1, dash: [2, 3]))
+					}
+					linePath(in: geometry.size)
+						.stroke(color, style: StrokeStyle(lineWidth: 1.8, lineCap: .round, lineJoin: .round))
+				}
+			}
+		}
+	}
+
+	private var range: (min: Double, max: Double) {
+		var low = points.min() ?? 0
+		var high = points.max() ?? 1
+		if let baseline {
+			low = min(low, baseline)
+			high = max(high, baseline)
+		}
+		return high - low < .ulpOfOne ? (low - 1, high + 1) : (low, high)
+	}
+
+	private func point(_ index: Int, _ value: Double, in size: CGSize) -> CGPoint {
+		let bounds = range
+		let x = size.width * CGFloat(index) / CGFloat(max(points.count - 1, 1))
+		let y = size.height * (1 - CGFloat((value - bounds.min) / (bounds.max - bounds.min)))
+		return CGPoint(x: x, y: y)
+	}
+
+	private func linePath(in size: CGSize) -> Path {
+		var path = Path()
+		for (index, value) in points.enumerated() {
+			let location = point(index, value, in: size)
+			if index == 0 {
+				path.move(to: location)
+			} else {
+				path.addLine(to: location)
+			}
+		}
+		return path
+	}
+
+	private func baselinePath(_ value: Double, in size: CGSize) -> Path {
+		let y = point(0, value, in: size).y
+		var path = Path()
+		path.move(to: CGPoint(x: 0, y: y))
+		path.addLine(to: CGPoint(x: size.width, y: y))
+		return path
+	}
+}
+
+/// Bold headline plus short points instead of one long paragraph.
+private struct MarketBriefView: View {
+	let brief: MarketBrief
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 10) {
+			HStack(spacing: 8) {
+				Image(systemName: "sparkles")
+				Text("Was an den Märkten passiert")
+					.textCase(.uppercase)
+			}
+			.font(.footnote.weight(.bold))
+			.foregroundStyle(BriefingTopic.wirtschaft.tint)
+
+			if !brief.headline.isEmpty {
+				Text(brief.headline)
+					.font(.headline)
+					.foregroundStyle(.white)
+					.fixedSize(horizontal: false, vertical: true)
+			}
+
+			VStack(alignment: .leading, spacing: 8) {
+				ForEach(brief.points, id: \.self) { point in
+					HStack(alignment: .firstTextBaseline, spacing: 10) {
+						Circle()
+							.fill(BriefingTopic.wirtschaft.tint)
+							.frame(width: 6, height: 6)
+							.alignmentGuide(.firstTextBaseline) { dimensions in
+								dimensions[.bottom] - 1
+							}
+						Text(point)
+							.font(.subheadline)
+							.foregroundStyle(Color(white: 0.85))
+							.fixedSize(horizontal: false, vertical: true)
+					}
+				}
+			}
+		}
 	}
 }

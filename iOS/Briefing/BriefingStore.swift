@@ -280,11 +280,13 @@ struct BriefingExtras: Decodable, Sendable {
 	let weather: BriefingWeather?
 	let markets: [MarketQuote]?
 	let marketSummary: String?
+	let marketBrief: MarketBrief?
 
 	private enum CodingKeys: String, CodingKey {
 		case weather
 		case markets
 		case marketSummary
+		case marketBrief
 	}
 
 	init(from decoder: Decoder) throws {
@@ -292,7 +294,14 @@ struct BriefingExtras: Decodable, Sendable {
 		weather = try? container.decodeIfPresent(BriefingWeather.self, forKey: .weather)
 		markets = try? container.decodeIfPresent([MarketQuote].self, forKey: .markets)
 		marketSummary = try? container.decodeIfPresent(String.self, forKey: .marketSummary)
+		marketBrief = try? container.decodeIfPresent(MarketBrief.self, forKey: .marketBrief)
 	}
+}
+
+/// AI explanation of the market day: one headline plus a few short points.
+struct MarketBrief: Decodable, Sendable {
+	let headline: String
+	let points: [String]
 }
 
 struct BriefingWeather: Decodable, Sendable {
@@ -318,6 +327,9 @@ struct MarketQuote: Decodable, Sendable, Identifiable {
 	let symbol: String
 	let price: Double
 	let changePct: Double
+	let previousClose: Double?
+	/// Intraday prices for the sparkline (today, or the last days when markets are closed).
+	let points: [Double]?
 
 	var id: String { symbol }
 }

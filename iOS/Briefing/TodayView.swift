@@ -151,7 +151,7 @@ private struct BriefingCard: View {
 								.alignmentGuide(.firstTextBaseline) { dimensions in
 									dimensions[.bottom] - 1
 								}
-							Text(article.bullets.first ?? article.displayTitle)
+							Text(article.titleDe ?? article.bullets.first ?? article.displayTitle)
 								.font(.callout)
 								.foregroundStyle(.white)
 								.multilineTextAlignment(.leading)
@@ -199,7 +199,7 @@ private struct TopicSection: View {
 			.padding(.horizontal, 4)
 
 			if let quotes = extras?.markets, !quotes.isEmpty {
-				MarketsCard(quotes: quotes, summary: extras?.marketSummary)
+				MarketsCard(quotes: quotes, brief: extras?.marketBrief, summary: extras?.marketSummary)
 			}
 
 			if tiles.count == 2 {

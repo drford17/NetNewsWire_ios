@@ -48,7 +48,7 @@ struct TopicView: View {
 				}
 
 				if topic == .wirtschaft, let quotes = store.extras?.markets, !quotes.isEmpty {
-					MarketsCard(quotes: quotes, summary: store.extras?.marketSummary)
+					MarketsCard(quotes: quotes, brief: store.extras?.marketBrief, summary: store.extras?.marketSummary)
 				}
 
 				if let cover = articles.first {
