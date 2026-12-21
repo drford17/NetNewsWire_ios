@@ -40,14 +40,20 @@ import Images
 
 	/// With `showsFullTitles`, the title gets up to `fullTitleMaximumNumberOfLines` lines and there’s no summary.
 	/// An article with no title gets up to `fullTitleSummaryOnlyMaximumNumberOfLines` lines of summary instead.
-	init(article: Article, showFeedName: ShowFeedName, feedName: String?, byline: String?, iconImage: IconImage?, showIcon: Bool, numberOfLines: Int, iconSize: IconSize, thumbnail: UIImage?, showThumbnail: Bool, thumbnailsDisplay: TimelineThumbnailsDisplay, fadesReadArticles: Bool, feedNameAndDateAboveTitle: Bool, showsFullTitles: Bool) {
+	/// `titleOverride` and `summaryOverride` carry the sidecar's German headline and AI line when it has them.
+	init(article: Article, showFeedName: ShowFeedName, feedName: String?, byline: String?, iconImage: IconImage?, showIcon: Bool, numberOfLines: Int, iconSize: IconSize, thumbnail: UIImage?, showThumbnail: Bool, thumbnailsDisplay: TimelineThumbnailsDisplay, fadesReadArticles: Bool, feedNameAndDateAboveTitle: Bool, showsFullTitles: Bool, titleOverride: String? = nil, summaryOverride: String? = nil) {
 
 		self.accountID = article.accountID
 		self.articleID = article.articleID
-		self.title = ArticleStringFormatter.shared.truncatedTitle(article)
-		self.attributedTitle = ArticleStringFormatter.shared.attributedTruncatedTitle(article)
+		if let titleOverride, !titleOverride.isEmpty {
+			self.title = titleOverride
+			self.attributedTitle = NSAttributedString(string: titleOverride)
+		} else {
+			self.title = ArticleStringFormatter.shared.truncatedTitle(article)
+			self.attributedTitle = ArticleStringFormatter.shared.attributedTruncatedTitle(article)
+		}
 
-		let truncatedSummary = ArticleStringFormatter.shared.truncatedSummary(article)
+		let truncatedSummary = summaryOverride ?? ArticleStringFormatter.shared.truncatedSummary(article)
 		if self.title.isEmpty && truncatedSummary.isEmpty {
 			self.summary = Self.noText
 		} else {

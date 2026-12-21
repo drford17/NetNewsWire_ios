@@ -50,8 +50,8 @@ enum AppDefaults {
 			Key.currentThemeName: defaultThemeName,
 			Key.articleContentJavascriptEnabled: true,
 			Key.markReadBehavior: MarkReadBehavior.selection.rawValue,
-			Key.timelineThumbnailsDisplay: TimelineThumbnailsDisplay.none.rawValue,
-			Key.timelineFeedIconsDisplay: TimelineFeedIconsDisplay.automatic.rawValue,
+			Key.timelineThumbnailsDisplay: TimelineThumbnailsDisplay.small.rawValue,
+			Key.timelineFeedIconsDisplay: TimelineFeedIconsDisplay.never.rawValue,
 			Key.userInterfaceColorPalette: UserInterfaceColorPalette.automatic.rawValue,
 			Key.sidebarShowsIcons: true,
 			Key.grayscaleIcons: false,
@@ -61,7 +61,7 @@ enum AppDefaults {
 			Key.showStarredFeed: true,
 			Key.timelineTextSize: TimelineTextSize.medium.rawValue,
 			Key.timelineShowFullTitles: false,
-			Key.timelineFadeReadArticles: false,
+			Key.timelineFadeReadArticles: true,
 			Key.timelineFeedNameAndDateAboveTitle: true,
 			Key.timelineKeepSelectedArticles: true
 		]

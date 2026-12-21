@@ -637,7 +637,8 @@ extension MainTimelineViewController: UICollectionViewDelegate {
 		guard let thumbnailMode, let cell = cell as? MainTimelineCell, let cellData = cell.cellData, let article = dataSource?.itemIdentifier(for: indexPath) else {
 			return
 		}
-		let thumbnailURL = ArticleThumbnailFinder.shared.thumbnailURL(for: article, mode: thumbnailMode)
+		SidecarTimelineInfo.shared.want(article)
+		let thumbnailURL = self.thumbnailURL(for: article, mode: thumbnailMode)
 		if (thumbnailURL != nil) != cellData.showThumbnail {
 			// The row’s height changes too.
 			reloadCells([article])
@@ -868,6 +869,7 @@ private extension MainTimelineViewController {
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineFeedNameAndDateAboveTitleDidChange(_:)), name: .timelineFeedNameAndDateAboveTitleDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleTimelineShowFullTitlesDidChange(_:)), name: .timelineShowFullTitlesDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleThumbnailDidBecomeAvailable(_:)), name: .thumbnailDidBecomeAvailable, object: nil)
+		NotificationCenter.default.addObserver(self, selector: #selector(handleSidecarTimelineInfoDidChange(_:)), name: .sidecarTimelineInfoDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleArticleThumbnailDownloadDidFail(_:)), name: .articleThumbnailDownloadDidFail, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(handleNetworkStatusDidChange(_:)), name: .networkStatusDidChange, object: nil)
 		NotificationCenter.default.addObserver(self, selector: #selector(contentSizeCategoryDidChange), name: UIContentSizeCategory.didChangeNotification, object: nil)
@@ -1102,11 +1104,12 @@ private extension MainTimelineViewController {
 		let showIcon = showIcons && iconImage != nil
 		var thumbnail: UIImage?
 		var showThumbnail = false
-		if let thumbnailMode, let thumbnailURL = ArticleThumbnailFinder.shared.thumbnailURL(for: article, mode: thumbnailMode) {
+		if let thumbnailMode, let thumbnailURL = self.thumbnailURL(for: article, mode: thumbnailMode) {
 			showThumbnail = true
 			thumbnail = ThumbnailDownloader.shared.thumbnail(url: thumbnailURL, mode: thumbnailMode, feedName: article.feed?.nameForDisplay, articleTitle: article.title)
 		}
-		let cellData = MainTimelineCellData(article: article, showFeedName: showFeedNames, feedName: article.feed?.nameForDisplay, byline: article.byline(), iconImage: iconImage, showIcon: showIcon, numberOfLines: numberOfTextLines, iconSize: iconSize, thumbnail: thumbnail, showThumbnail: showThumbnail, thumbnailsDisplay: thumbnailsDisplay, fadesReadArticles: fadesReadArticles, feedNameAndDateAboveTitle: feedNameAndDateAboveTitle, showsFullTitles: showsFullTitles)
+		let sidecar = SidecarTimelineInfo.shared.info(for: article)
+		let cellData = MainTimelineCellData(article: article, showFeedName: showFeedNames, feedName: article.feed?.nameForDisplay, byline: article.byline(), iconImage: iconImage, showIcon: showIcon, numberOfLines: numberOfTextLines, iconSize: iconSize, thumbnail: thumbnail, showThumbnail: showThumbnail, thumbnailsDisplay: thumbnailsDisplay, fadesReadArticles: fadesReadArticles, feedNameAndDateAboveTitle: feedNameAndDateAboveTitle, showsFullTitles: showsFullTitles, titleOverride: sidecar?.titleDe, summaryOverride: sidecar?.bullets.first)
 		return cellData
 	}
 
@@ -1352,6 +1355,18 @@ private extension MainTimelineViewController {
 
 private extension MainTimelineViewController {
 
+	/// The feed's own picture first, then the one the sidecar found on the article page.
+	func thumbnailURL(for article: Article, mode: ThumbnailMode) -> String? {
+		ArticleThumbnailFinder.shared.thumbnailURL(for: article, mode: mode) ?? SidecarTimelineInfo.shared.info(for: article)?.image
+	}
+
+	@objc func handleSidecarTimelineInfoDidChange(_ notification: Notification) {
+		guard let articleIDs = notification.userInfo?[SidecarTimelineInfo.articleIDsKey] as? Set<String> else {
+			return
+		}
+		thumbnailURLsDidChange(for: articleIDs)
+	}
+
 	/// Reloads the visible cells for those articles.
 	func thumbnailURLsDidChange(for articleIDs: Set<String>) {
 		guard !articleIDs.isEmpty else {
@@ -1484,7 +1499,7 @@ private extension MainTimelineViewController {
 		}
 		// The row’s height already allows for the thumbnail, so only the cell’s contents change.
 		for indexPath in collectionView.indexPathsForVisibleItems {
-			guard let article = dataSource.itemIdentifier(for: indexPath), ArticleThumbnailFinder.shared.thumbnailURL(for: article, mode: thumbnailMode) == url, let cell = collectionView.cellForItem(at: indexPath) as? MainTimelineCell, let thumbnail = ThumbnailDownloader.shared.thumbnail(url: url, mode: thumbnailMode, feedName: article.feed?.nameForDisplay, articleTitle: article.title) else {
+			guard let article = dataSource.itemIdentifier(for: indexPath), thumbnailURL(for: article, mode: thumbnailMode) == url, let cell = collectionView.cellForItem(at: indexPath) as? MainTimelineCell, let thumbnail = ThumbnailDownloader.shared.thumbnail(url: url, mode: thumbnailMode, feedName: article.feed?.nameForDisplay, articleTitle: article.title) else {
 				continue
 			}
 			cell.thumbnail = thumbnail

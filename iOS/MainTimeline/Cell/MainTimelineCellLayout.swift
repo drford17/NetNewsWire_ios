@@ -124,9 +124,9 @@ struct MainTimelineDefaultCellLayout: MainTimelineCellLayout {
 
 	static var summaryFont: UIFont { UIFont.preferredFont(forTextStyle: .body) }
 
-	static let thumbnailDimension = CGFloat(76)
+	static let thumbnailDimension = CGFloat(84)
 	static let thumbnailMarginLeft = CGFloat(8)
-	static let thumbnailCornerRadius = CGFloat(4)
+	static let thumbnailCornerRadius = CGFloat(12)
 	static let largeThumbnailMarginTop = CGFloat(8)
 	static let largeThumbnailHeight = CGFloat(180)
 

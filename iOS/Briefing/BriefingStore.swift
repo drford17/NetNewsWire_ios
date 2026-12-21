@@ -92,8 +92,8 @@ enum BriefingTopic: String, CaseIterable, Identifiable, Hashable, Sendable {
 @Observable
 final class BriefingStore {
 
-	private static let urlKey = "briefingSidecarURL"
-	private static let tokenKey = "briefingSidecarToken"
+	static let urlKey = "briefingSidecarURL"
+	static let tokenKey = "briefingSidecarToken"
 
 	var serverURL: String {
 		didSet {

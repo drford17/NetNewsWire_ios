@@ -80,7 +80,7 @@ final class MainTimelineCell: UICollectionViewListCell {
 		dateView.setFrameIfNotEqual(layout.dateRect)
 		iconView.setFrameIfNotEqual(layout.iconImageRect)
 		// Sized to the image, so the corner radius rounds the image itself. All of the rect until the image arrives.
-		thumbnailView.setFrameIfNotEqual(layout.thumbnailRect.aspectFitRect(for: thumbnailView.image?.size ?? .zero))
+		thumbnailView.setFrameIfNotEqual(layout.thumbnailRect)
 		indicatorView.setFrameIfNotEqual(cellData.starred ? layout.starRect : layout.unreadIndicatorRect)
 		if separatorLeadingConstraint.constant != layout.separatorRect.minX {
 			separatorLeadingConstraint.constant = layout.separatorRect.minX
@@ -161,7 +161,7 @@ private extension MainTimelineCell {
 	func commonInit() {
 		isAccessibilityElement = true
 		separatorLeadingConstraint.isActive = true
-		thumbnailView.contentMode = .scaleAspectFit
+		thumbnailView.contentMode = .scaleAspectFill
 		thumbnailView.clipsToBounds = true
 		thumbnailView.layer.cornerRadius = MainTimelineDefaultCellLayout.thumbnailCornerRadius
 		thumbnailView.backgroundColor = Assets.Colors.thumbnailPlaceholder
