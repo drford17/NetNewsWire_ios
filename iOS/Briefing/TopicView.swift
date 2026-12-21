@@ -55,7 +55,8 @@ struct TopicView: View {
 					NavigationLink(value: cover) {
 						CoverCard(article: cover)
 					}
-					.buttonStyle(.plain)
+					.buttonStyle(PressableCardStyle())
+					.zoomSource(cover.id)
 				}
 
 				if !grid.isEmpty {
@@ -63,7 +64,8 @@ struct TopicView: View {
 						NavigationLink(value: article) {
 							TileCard(article: article, tint: topic.tint)
 						}
-						.buttonStyle(.plain)
+						.buttonStyle(PressableCardStyle())
+						.zoomSource(article.id)
 					}
 				}
 
@@ -79,7 +81,8 @@ struct TopicView: View {
 							NavigationLink(value: article) {
 								RowCard(article: article, tint: topic.tint)
 							}
-							.buttonStyle(.plain)
+							.buttonStyle(PressableCardStyle())
+							.zoomSource(article.id)
 						}
 					}
 					.background(BriefingStyle.card)
@@ -95,6 +98,8 @@ struct TopicView: View {
 			.padding(16)
 		}
 		.background(Color.black.ignoresSafeArea())
+		.softScrollEdge()
+		.animation(.smooth(duration: 0.35), value: articles.map(\.id))
 		.navigationBarTitleDisplayMode(.inline)
 		.refreshable {
 			await load()

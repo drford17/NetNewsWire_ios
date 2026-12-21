@@ -114,6 +114,8 @@ final class BriefingStore {
 	private(set) var isLoading = false
 	private(set) var errorMessage: String?
 	private(set) var extras: BriefingExtras?
+	/// Changes after every successful refresh (drives the haptic tap).
+	private(set) var lastRefresh = Date.distantPast
 
 	init() {
 		serverURL = UserDefaults.standard.string(forKey: Self.urlKey) ?? "http://192.168.0.10:8099"
@@ -204,6 +206,7 @@ final class BriefingStore {
 			coverage = curated.coverage
 			errorMessage = nil
 			extras = try? await fetchExtras()
+			lastRefresh = .now
 		} catch {
 			errorMessage = error.localizedDescription
 		}

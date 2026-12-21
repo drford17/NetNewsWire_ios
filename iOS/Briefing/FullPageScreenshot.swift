@@ -9,7 +9,7 @@
 import UIKit
 
 @MainActor
-final class FullPageScreenshot: NSObject, @preconcurrency UIScreenshotServiceDelegate {
+final class FullPageScreenshot: NSObject, UIScreenshotServiceDelegate {
 
 	static let shared = FullPageScreenshot()
 

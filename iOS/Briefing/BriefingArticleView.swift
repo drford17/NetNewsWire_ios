@@ -110,7 +110,8 @@ struct BriefingArticleView: View {
 								NavigationLink(value: item) {
 									RowCard(article: item, tint: BriefingTopic.tint(for: item.topic))
 								}
-								.buttonStyle(.plain)
+								.buttonStyle(PressableCardStyle())
+								.zoomSource(item.id)
 							}
 						}
 						.background(BriefingStyle.card)
@@ -124,6 +125,7 @@ struct BriefingArticleView: View {
 		}
 		.background(Color.black.ignoresSafeArea())
 		.ignoresSafeArea(edges: .top)
+		.softScrollEdge()
 		.navigationBarTitleDisplayMode(.inline)
 		.toolbar {
 			ToolbarItemGroup(placement: .topBarTrailing) {

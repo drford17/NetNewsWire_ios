@@ -12,6 +12,7 @@ struct TodayView: View {
 
 	@State private var store = BriefingStore()
 	@State private var showSettings = false
+	@Namespace private var zoom
 
 	var body: some View {
 		NavigationStack {
@@ -47,7 +48,8 @@ struct TodayView: View {
 						NavigationLink(value: top) {
 							HeroCard(article: top)
 						}
-						.buttonStyle(.plain)
+						.buttonStyle(PressableCardStyle())
+						.zoomSource(top.id)
 						.padding(.horizontal, 16)
 					}
 
@@ -61,13 +63,15 @@ struct TodayView: View {
 					}
 
 					if store.isLoading && store.articles.isEmpty {
-						ProgressView()
-							.frame(maxWidth: .infinity)
-							.padding(.top, 60)
+						SkeletonFeed()
+							.padding(.top, 20)
 					}
 				}
 				.padding(.bottom, 40)
+				.animation(.smooth(duration: 0.35), value: store.articles.map(\.id))
 			}
+			.softScrollEdge()
+			.sensoryFeedback(.impact(weight: .light), trigger: store.lastRefresh)
 			.background(Color.black.ignoresSafeArea())
 			.scrollContentBackground(.hidden)
 			.refreshable {
@@ -96,6 +100,7 @@ struct TodayView: View {
 			}
 			.navigationDestination(for: SidecarArticle.self) { article in
 				BriefingArticleView(article: article, related: store.related(to: article), store: store)
+					.navigationTransition(.zoom(sourceID: article.id, in: zoom))
 			}
 			.navigationDestination(for: BriefingTopic.self) { topic in
 				TopicView(topic: topic, store: store)
@@ -108,6 +113,7 @@ struct TodayView: View {
 				}
 			}
 		}
+		.environment(\.zoomNamespace, zoom)
 		.tint(BriefingStyle.accent)
 		.preferredColorScheme(.dark)
 	}
@@ -158,7 +164,8 @@ private struct BriefingCard: View {
 								.frame(maxWidth: .infinity, alignment: .leading)
 						}
 					}
-					.buttonStyle(.plain)
+					.buttonStyle(PressableCardStyle())
+					.zoomSource(article.id)
 				}
 			}
 		}
@@ -208,14 +215,16 @@ private struct TopicSection: View {
 						NavigationLink(value: article) {
 							TileCard(article: article, tint: topic.tint)
 						}
-						.buttonStyle(.plain)
+						.buttonStyle(PressableCardStyle())
+						.zoomSource(topic.id)
 					}
 				}
 			} else if let only = tiles.first {
 				NavigationLink(value: only) {
 					HeroCard(article: only)
 				}
-				.buttonStyle(.plain)
+				.buttonStyle(PressableCardStyle())
+				.zoomSource(only.id)
 			}
 
 			if !rows.isEmpty {
@@ -229,7 +238,8 @@ private struct TopicSection: View {
 						NavigationLink(value: article) {
 							RowCard(article: article, tint: topic.tint)
 						}
-						.buttonStyle(.plain)
+						.buttonStyle(PressableCardStyle())
+						.zoomSource(article.id)
 					}
 				}
 				.background(BriefingStyle.card)
@@ -256,5 +266,41 @@ private struct StatusCard: View {
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.background(BriefingStyle.card)
 		.clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+	}
+}
+
+/// Grey placeholder cards while the first load runs.
+private struct SkeletonFeed: View {
+	var body: some View {
+		VStack(alignment: .leading, spacing: 12) {
+			HeroCard(article: .placeholder(0))
+			HStack(alignment: .top, spacing: 12) {
+				TileCard(article: .placeholder(1), tint: .gray)
+				TileCard(article: .placeholder(2), tint: .gray)
+			}
+		}
+		.padding(.horizontal, 16)
+		.redacted(reason: .placeholder)
+		.shimmering()
+	}
+}
+
+private extension View {
+	/// Gentle pulsing while content loads.
+	func shimmering() -> some View {
+		modifier(Shimmer())
+	}
+}
+
+private struct Shimmer: ViewModifier {
+	@State private var dimmed = false
+
+	func body(content: Content) -> some View {
+		content
+			.opacity(dimmed ? 0.45 : 1)
+			.animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: dimmed)
+			.onAppear {
+				dimmed = true
+			}
 	}
 }

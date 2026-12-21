@@ -60,6 +60,72 @@ extension BriefingTopic {
 	}
 }
 
+// MARK: - iOS polish
+
+extension EnvironmentValues {
+	/// Namespace for the zoom transition from a card into its article.
+	@Entry var zoomNamespace: Namespace.ID? = nil
+}
+
+private struct ZoomSource: ViewModifier {
+	let id: String
+	@Environment(\.zoomNamespace) private var namespace
+
+	@ViewBuilder
+	func body(content: Content) -> some View {
+		if let namespace {
+			content.matchedTransitionSource(id: id, in: namespace)
+		} else {
+			content
+		}
+	}
+}
+
+/// Cards shrink slightly while pressed, like in Apple News.
+struct PressableCardStyle: ButtonStyle {
+	func makeBody(configuration: Configuration) -> some View {
+		configuration.label
+			.scaleEffect(configuration.isPressed ? 0.97 : 1)
+			.animation(.spring(response: 0.28, dampingFraction: 0.75), value: configuration.isPressed)
+	}
+}
+
+extension View {
+
+	func zoomSource(_ id: String) -> some View {
+		modifier(ZoomSource(id: id))
+	}
+
+	/// Soft fade under the toolbar while scrolling (iOS 26 and later).
+	@ViewBuilder
+	func softScrollEdge() -> some View {
+		if #available(iOS 26.0, *) {
+			self.scrollEdgeEffectStyle(.soft, for: .top)
+		} else {
+			self
+		}
+	}
+
+	/// Liquid Glass capsule on iOS 26 and later, tinted capsule before.
+	@ViewBuilder
+	func glassCapsule(tint: Color) -> some View {
+		if #available(iOS 26.0, *) {
+			self.glassEffect(.regular.tint(tint.opacity(0.35)), in: Capsule())
+		} else {
+			self.background(tint.opacity(0.18), in: Capsule())
+		}
+	}
+}
+
+extension SidecarArticle {
+	/// Sample content for skeleton cards while loading.
+	static func placeholder(_ index: Int) -> SidecarArticle {
+		SidecarArticle(url: "placeholder-\(index)", feed: "Quelle", title: "Eine Schlagzeile, die zwei Zeilen lang ist",
+					   published: nil, image: nil, summary: ["Ein Satz Zusammenfassung, der etwa so lang ist."],
+					   priority: nil, topic: nil, story: nil, titleDe: nil)
+	}
+}
+
 /// Remote article picture with a tinted placeholder; fills its frame.
 struct ArticleImage: View {
 	let url: URL?
@@ -100,10 +166,10 @@ struct PriorityBadge: View {
 		if let priority, priority >= 80 {
 			Text("Wichtig")
 				.font(.caption.weight(.semibold))
-				.padding(.horizontal, 8)
-				.padding(.vertical, 3)
-				.background(BriefingStyle.accent.opacity(0.18), in: Capsule())
-				.foregroundStyle(BriefingStyle.accent)
+				.padding(.horizontal, 9)
+				.padding(.vertical, 4)
+				.glassCapsule(tint: BriefingStyle.accent)
+				.foregroundStyle(.white)
 		}
 	}
 }
