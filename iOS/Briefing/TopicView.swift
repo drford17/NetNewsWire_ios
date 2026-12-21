@@ -59,13 +59,11 @@ struct TopicView: View {
 				}
 
 				if !grid.isEmpty {
-					LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-						ForEach(grid) { article in
-							NavigationLink(value: article) {
-								TileCard(article: article, tint: topic.tint)
-							}
-							.buttonStyle(.plain)
+					TwoColumnGrid(grid) { article in
+						NavigationLink(value: article) {
+							TileCard(article: article, tint: topic.tint)
 						}
+						.buttonStyle(.plain)
 					}
 				}
 

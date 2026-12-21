@@ -214,6 +214,35 @@ struct RowCard: View {
 	}
 }
 
+/// Two equal columns without lazy loading, so full-page screenshots contain every cell.
+struct TwoColumnGrid<Item, Cell: View>: View {
+	let items: [Item]
+	let spacing: CGFloat
+	let cell: (Item) -> Cell
+
+	init(_ items: [Item], spacing: CGFloat = 12, @ViewBuilder cell: @escaping (Item) -> Cell) {
+		self.items = items
+		self.spacing = spacing
+		self.cell = cell
+	}
+
+	var body: some View {
+		VStack(spacing: spacing) {
+			ForEach(Array(stride(from: 0, to: items.count, by: 2)), id: \.self) { index in
+				HStack(alignment: .top, spacing: spacing) {
+					cell(items[index])
+					if index + 1 < items.count {
+						cell(items[index + 1])
+					} else {
+						Color.clear
+							.frame(maxWidth: .infinity)
+					}
+				}
+			}
+		}
+	}
+}
+
 /// SFSafariViewController in Reader mode, closes itself with Done.
 struct ReaderView: UIViewControllerRepresentable {
 	let url: URL

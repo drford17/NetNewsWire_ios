@@ -63,6 +63,7 @@ enum TodayPresenter {
 		controller.modalPresentationStyle = .fullScreen
 		controller.overrideUserInterfaceStyle = .dark
 		root.present(controller, animated: true)
+		FullPageScreenshot.shared.attach(to: root.view.window)
 	}
 
 	static func presentOnLaunchIfNeeded(from presenter: UIViewController) {

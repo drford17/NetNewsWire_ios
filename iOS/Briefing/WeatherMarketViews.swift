@@ -155,14 +155,10 @@ struct MarketsCard: View {
 	let quotes: [MarketQuote]
 	let summary: String?
 
-	private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
-
 	var body: some View {
 		VStack(alignment: .leading, spacing: 14) {
-			LazyVGrid(columns: columns, spacing: 10) {
-				ForEach(quotes) { quote in
-					QuoteTile(quote: quote)
-				}
+			TwoColumnGrid(quotes, spacing: 10) { quote in
+				QuoteTile(quote: quote)
 			}
 
 			if let summary, !summary.isEmpty {

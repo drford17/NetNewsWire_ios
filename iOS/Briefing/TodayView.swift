@@ -16,7 +16,7 @@ struct TodayView: View {
 	var body: some View {
 		NavigationStack {
 			ScrollView {
-				LazyVStack(alignment: .leading, spacing: 0) {
+				VStack(alignment: .leading, spacing: 0) {
 					header
 
 					if let weather = store.extras?.weather {
