@@ -1247,14 +1247,31 @@ struct SidebarItemNode: Hashable, Sendable {
 	}
 
 	/// Opens a folder, feed or smart feed picked on the home screen, even when its section is collapsed or filtered.
-	func openFromHome(_ sidebarItem: SidebarItem) {
+	/// Runs covered by the home screen, so it does not animate. Reports whether the list really opened.
+	func openFromHome(_ sidebarItem: SidebarItem, completion: @escaping @MainActor (Bool) -> Void) {
 		if let account = sidebarItem.account {
 			markExpanded(account)
 		} else {
 			markExpanded(SmartFeedsController.shared)
 		}
 		ensureFeedIsAvailableToSelect(sidebarItem) {
-			self.selectFeed(sidebarItem, animations: [.navigation, .scroll])
+			UIView.performWithoutAnimation {
+				self.selectFeed(sidebarItem) {
+					completion(self.timelineFeed as AnyObject? === sidebarItem as AnyObject)
+				}
+			}
+		}
+	}
+
+	/// Prepares the search screen while covered. `ready` uncovers it and then runs the given action, which starts the search.
+	func openSearchFromHome(ready: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void) {
+		selectSidebarItem(indexPath: nil) {
+			UIView.performWithoutAnimation {
+				self.rootSplitViewController.showColumn(.supplementary)
+			}
+			ready {
+				self.mainTimelineViewController?.showSearchAll()
+			}
 		}
 	}
 

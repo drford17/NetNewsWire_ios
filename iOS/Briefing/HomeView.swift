@@ -183,15 +183,16 @@ private struct LibrarySection: Identifiable {
 								symbol: "dot.radiowaves.up.forward", unreadCount: feed.unreadCount, sidebarItem: feed)
 				}
 			if !folders.isEmpty || !feeds.isEmpty {
-				sections.append(LibrarySection(id: account.accountID, title: accounts.count > 1 ? account.nameForDisplay : "Themen", items: austriaFirst(folders) + feeds))
+				sections.append(LibrarySection(id: account.accountID, title: accounts.count > 1 ? account.nameForDisplay : "Themen", items: inPageOrder(folders) + feeds))
 			}
 		}
 		return sections
 	}
 
-	private static func austriaFirst(_ folders: [LibraryItem]) -> [LibraryItem] {
-		let austria = BriefingTopic.oesterreich.rawValue
-		return folders.filter { $0.title == austria } + folders.filter { $0.title != austria }
+	/// Same order as on "Heute".
+	private static func inPageOrder(_ folders: [LibraryItem]) -> [LibraryItem] {
+		let order = BriefingTopic.sorted(Set(folders.map(\.title))).map(\.rawValue)
+		return folders.sorted { (order.firstIndex(of: $0.title) ?? .max) < (order.firstIndex(of: $1.title) ?? .max) }
 	}
 
 	private static func smartFeeds() -> LibrarySection {
@@ -209,67 +210,106 @@ private struct LibrarySection: Identifiable {
 	}
 }
 
-/// Puts the home screen above NetNewsWire's feed list and brings it back when an article list is closed.
+/// Shows the home screen above NetNewsWire's own screens.
+///
+/// Article lists open underneath while the home screen still covers everything; it fades out once they are ready.
+/// Going back from such a list leads straight home, so NetNewsWire's feed list only shows when asked for.
 @MainActor
 enum HomePresenter {
 
 	private static var didPresentOnLaunch = false
+	/// The article list on screen was opened from the home screen.
 	private static var returnsHome = false
 	/// Kept, so the scroll position and the selected tab survive a trip into an article list.
 	private static var home: UIHostingController<HomeView>?
+	private static weak var root: UIViewController?
+
+	/// While a list is opening, the feed list must not clear its selection.
+	private(set) static var isOpening = false
 
 	static func present(from feedList: MainFeedCollectionViewController, animated: Bool = true) {
-		let root = feedList.view.window?.rootViewController ?? feedList
-		guard root.presentedViewController == nil else {
+		guard let root = feedList.view.window?.rootViewController ?? root, root.presentedViewController == nil else {
+			feedList.view.alpha = 1
 			return
 		}
+		Self.root = root
 		let controller = home ?? makeHome(for: feedList)
 		home = controller
-		root.present(controller, animated: animated)
+		root.present(controller, animated: animated) {
+			feedList.view.alpha = 1
+		}
 		FullPageScreenshot.shared.attach(to: root.view.window)
 	}
 
-	/// Called whenever the feed list appears: on launch, and after going back from a list opened on the home screen.
-	static func feedListDidAppear(_ feedList: MainFeedCollectionViewController) {
-		guard feedList.view.window != nil else {
+	/// The way back from an article list has started: keep the feed list invisible and go home.
+	static func feedListWillAppear(_ feedList: MainFeedCollectionViewController) {
+		guard returnsHome, feedList.coordinator?.isRootSplitCollapsed == true else {
+			feedList.view.alpha = 1
 			return
 		}
-		if !didPresentOnLaunch {
+		feedList.view.alpha = 0
+		if feedList.transitionCoordinator?.isInteractive == true {
+			return // A swipe can still be cancelled; feedListDidAppear finishes it.
+		}
+		DispatchQueue.main.async {
+			comeHome(from: feedList)
+		}
+	}
+
+	static func feedListDidAppear(_ feedList: MainFeedCollectionViewController) {
+		if !didPresentOnLaunch, feedList.view.window != nil {
 			didPresentOnLaunch = true
 			present(from: feedList, animated: false)
-		} else if returnsHome {
-			returnsHome = false
-			present(from: feedList)
+		} else {
+			comeHome(from: feedList)
 		}
+	}
+
+	private static func comeHome(from feedList: MainFeedCollectionViewController) {
+		guard returnsHome else {
+			return
+		}
+		returnsHome = false
+		present(from: feedList)
 	}
 
 	private static func makeHome(for feedList: MainFeedCollectionViewController) -> UIHostingController<HomeView> {
 		let view = HomeView(onOpen: { [weak feedList] item in
-			leave {
-				returnsHome = true
-				feedList?.coordinator?.openFromHome(item)
+			guard !isOpening, let coordinator = feedList?.coordinator else {
+				return
+			}
+			isOpening = true
+			coordinator.openFromHome(item) { didOpen in
+				isOpening = false
+				guard didOpen else {
+					return // Stay home rather than show a wrong list.
+				}
+				returnsHome = coordinator.isRootSplitCollapsed
+				home?.dismiss(animated: true)
 			}
 		}, onManage: {
-			leave {}
+			returnsHome = false
+			home?.dismiss(animated: true)
 		}, onSearch: { [weak feedList] in
-			leave {
-				returnsHome = true
-				feedList?.coordinator?.showSearch()
+			guard !isOpening, let coordinator = feedList?.coordinator else {
+				return
+			}
+			isOpening = true
+			coordinator.openSearchFromHome { startSearch in
+				isOpening = false
+				returnsHome = coordinator.isRootSplitCollapsed
+				home?.dismiss(animated: true) {
+					startSearch()
+				}
 			}
 		})
 		let controller = UIHostingController(rootView: view)
-		controller.modalPresentationStyle = .fullScreen
+		// "Over" keeps the screens underneath alive, so lists can open while covered.
+		controller.modalPresentationStyle = .overFullScreen
+		controller.modalPresentationCapturesStatusBarAppearance = true
 		controller.modalTransitionStyle = .crossDissolve
 		controller.overrideUserInterfaceStyle = .dark
+		controller.view.backgroundColor = .black
 		return controller
-	}
-
-	private static func leave(then action: @escaping @MainActor () -> Void) {
-		guard let home else {
-			return
-		}
-		home.dismiss(animated: true) {
-			action()
-		}
 	}
 }

@@ -52,7 +52,12 @@ final class FullPageScreenshot: NSObject, UIScreenshotServiceDelegate {
 	/// The scroll view that fills most of the screen on the frontmost screen.
 	private static func mainScrollView(in window: UIWindow) -> UIScrollView? {
 		var best: (view: UIScrollView, area: CGFloat)?
-		var stack: [UIView] = [window]
+		// The home screen lies over other screens in the same window; only the frontmost one counts.
+		var front = window.rootViewController
+		while let presented = front?.presentedViewController {
+			front = presented
+		}
+		var stack: [UIView] = [front?.viewIfLoaded ?? window]
 		while let view = stack.popLast() {
 			if let scrollView = view as? UIScrollView, scrollView.window != nil, !scrollView.isHidden, scrollView.alpha > 0.01,
 			   scrollView.contentSize.height > scrollView.bounds.height * 0.9 {

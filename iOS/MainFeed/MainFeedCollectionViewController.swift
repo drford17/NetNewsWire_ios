@@ -162,6 +162,7 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		configureToolbarWithProgressView()
 		updateUI()
 		super.viewWillAppear(animated)
+		HomePresenter.feedListWillAppear(self)
 
 		if traitCollection.userInterfaceIdiom == .phone {
 			self.navigationController?.navigationBar.prefersLargeTitles = true
@@ -208,7 +209,7 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 		DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) {
 			// Deselect only when the feeds list is full screen.
 			// <https://github.com/Ranchero-Software/NetNewsWire/issues/4691>
-			if self.coordinator.isRootSplitCollapsed, self.collectionView.indexPathsForSelectedItems?.first != nil {
+			if !HomePresenter.isOpening, self.coordinator.isRootSplitCollapsed, self.collectionView.indexPathsForSelectedItems?.first != nil {
 				self.coordinator.selectSidebarItem(indexPath: nil, animations: [.select])
 			}
 		}
