@@ -158,11 +158,11 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 
 	override func viewWillAppear(_ animated: Bool) {
 		Self.logger.debug("MainFeedCollectionViewController: viewWillAppear")
-		navigationController?.isToolbarHidden = false
 		configureToolbarWithProgressView()
 		updateUI()
 		super.viewWillAppear(animated)
-		HomePresenter.feedListWillAppear(self)
+		navigationController?.isToolbarHidden = false
+		HomePresenter.feedListWillAppear(self, animated: animated)
 
 		if traitCollection.userInterfaceIdiom == .phone {
 			self.navigationController?.navigationBar.prefersLargeTitles = true

@@ -212,8 +212,8 @@ private struct LibrarySection: Identifiable {
 
 /// Shows the home screen above NetNewsWire's own screens.
 ///
-/// Article lists open underneath while the home screen still covers everything; it fades out once they are ready.
-/// Going back from such a list leads straight home, so NetNewsWire's feed list only shows when asked for.
+/// On iPhone, article lists are pushed from NetNewsWire's feed list. While one opens or closes, the feed list wears a
+/// picture of the home screen, so the system's own push, pop and swipe back run between home and the article list.
 @MainActor
 enum HomePresenter {
 
@@ -224,35 +224,34 @@ enum HomePresenter {
 	private static var home: UIHostingController<HomeView>?
 	private static weak var root: UIViewController?
 
+	/// The picture of the home screen on the feed list. The bars are hidden with it.
+	private static var backdrop: UIImageView?
+	private static var hidesBars = false
+
 	/// While a list is opening, the feed list must not clear its selection.
 	private(set) static var isOpening = false
 
 	static func present(from feedList: MainFeedCollectionViewController, animated: Bool = true) {
 		guard let root = feedList.view.window?.rootViewController ?? root, root.presentedViewController == nil else {
-			feedList.view.alpha = 1
+			removeBackdrop(from: feedList)
 			return
 		}
 		Self.root = root
 		let controller = home ?? makeHome(for: feedList)
 		home = controller
 		root.present(controller, animated: animated) {
-			feedList.view.alpha = 1
+			removeBackdrop(from: feedList)
 		}
 		FullPageScreenshot.shared.attach(to: root.view.window)
 	}
 
-	/// The way back from an article list has started: keep the feed list invisible and go home.
-	static func feedListWillAppear(_ feedList: MainFeedCollectionViewController) {
-		guard returnsHome, feedList.coordinator?.isRootSplitCollapsed == true else {
-			feedList.view.alpha = 1
-			return
-		}
-		feedList.view.alpha = 0
-		if feedList.transitionCoordinator?.isInteractive == true {
-			return // A swipe can still be cancelled; feedListDidAppear finishes it.
-		}
-		DispatchQueue.main.async {
-			comeHome(from: feedList)
+	// MARK: Hooks
+
+	static func feedListWillAppear(_ feedList: MainFeedCollectionViewController, animated: Bool) {
+		if returnsHome, backdrop != nil, feedList.coordinator?.isRootSplitCollapsed == true {
+			setBarsHidden(true, for: feedList, animated: animated)
+		} else if !isOpening {
+			removeBackdrop(from: feedList)
 		}
 	}
 
@@ -260,56 +259,115 @@ enum HomePresenter {
 		if !didPresentOnLaunch, feedList.view.window != nil {
 			didPresentOnLaunch = true
 			present(from: feedList, animated: false)
-		} else {
-			comeHome(from: feedList)
+		} else if returnsHome {
+			returnsHome = false
+			// The picture is already in place, so the real screen takes over unseen.
+			present(from: feedList, animated: false)
 		}
 	}
 
-	private static func comeHome(from feedList: MainFeedCollectionViewController) {
-		guard returnsHome else {
+	/// The article list slides in, or a swipe back was cancelled: its bars come along.
+	static func articleListWillAppear(_ articleList: UIViewController, animated: Bool) {
+		guard hidesBars else {
 			return
 		}
-		returnsHome = false
-		present(from: feedList)
+		setBarsHidden(false, for: articleList, animated: animated)
 	}
+
+	// MARK: Leaving home
 
 	private static func makeHome(for feedList: MainFeedCollectionViewController) -> UIHostingController<HomeView> {
 		let view = HomeView(onOpen: { [weak feedList] item in
-			guard !isOpening, let coordinator = feedList?.coordinator else {
+			guard let feedList, !isOpening, let coordinator = feedList.coordinator else {
 				return
 			}
 			isOpening = true
-			coordinator.openFromHome(item) { didOpen in
-				isOpening = false
-				guard didOpen else {
+			coordinator.prepareToOpenFromHome(item) { isAvailable in
+				guard isAvailable else {
+					isOpening = false
 					return // Stay home rather than show a wrong list.
 				}
-				returnsHome = coordinator.isRootSplitCollapsed
-				home?.dismiss(animated: true)
+				uncover(feedList) {
+					coordinator.selectFeed(item, animations: [.navigation]) {
+						isOpening = false
+					}
+				}
 			}
-		}, onManage: {
+		}, onManage: { [weak feedList] in
 			returnsHome = false
+			if let feedList {
+				removeBackdrop(from: feedList)
+			}
 			home?.dismiss(animated: true)
 		}, onSearch: { [weak feedList] in
-			guard !isOpening, let coordinator = feedList?.coordinator else {
+			guard let feedList, !isOpening, let coordinator = feedList.coordinator else {
 				return
 			}
 			isOpening = true
-			coordinator.openSearchFromHome { startSearch in
-				isOpening = false
-				returnsHome = coordinator.isRootSplitCollapsed
-				home?.dismiss(animated: true) {
-					startSearch()
+			uncover(feedList) {
+				coordinator.openSearchFromHome {
+					isOpening = false
 				}
 			}
 		})
 		let controller = UIHostingController(rootView: view)
-		// "Over" keeps the screens underneath alive, so lists can open while covered.
+		// "Over" keeps the screens underneath in place, so they don't appear and disappear along with home.
 		controller.modalPresentationStyle = .overFullScreen
 		controller.modalPresentationCapturesStatusBarAppearance = true
 		controller.modalTransitionStyle = .crossDissolve
 		controller.overrideUserInterfaceStyle = .dark
 		controller.view.backgroundColor = .black
 		return controller
+	}
+
+	/// Swaps the home screen for its picture on the feed list, then lets the article list be pushed over it.
+	private static func uncover(_ feedList: MainFeedCollectionViewController, then push: @escaping @MainActor () -> Void) {
+		guard let home, feedList.coordinator?.isRootSplitCollapsed == true else {
+			// iPad: the columns are side by side, there is nothing to push over.
+			returnsHome = false
+			Self.home?.dismiss(animated: true)
+			push()
+			return
+		}
+		returnsHome = true
+		showBackdrop(of: home.view, on: feedList)
+		home.dismiss(animated: false) {
+			push()
+		}
+	}
+
+	// MARK: Backdrop
+
+	private static func showBackdrop(of homeView: UIView, on feedList: MainFeedCollectionViewController) {
+		backdrop?.removeFromSuperview()
+		let picture = UIGraphicsImageRenderer(bounds: homeView.bounds).image { _ in
+			homeView.drawHierarchy(in: homeView.bounds, afterScreenUpdates: false)
+		}
+		let imageView = UIImageView(image: picture)
+		imageView.backgroundColor = .black
+		imageView.contentMode = .top
+		imageView.clipsToBounds = true
+		imageView.isUserInteractionEnabled = true // Nothing below may be tapped.
+		imageView.isAccessibilityElement = false
+		imageView.frame = feedList.view.bounds
+		imageView.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+		feedList.view.addSubview(imageView)
+		backdrop = imageView
+		setBarsHidden(true, for: feedList, animated: false)
+		feedList.navigationController?.view.layoutIfNeeded()
+	}
+
+	private static func removeBackdrop(from feedList: MainFeedCollectionViewController) {
+		backdrop?.removeFromSuperview()
+		backdrop = nil
+		if hidesBars {
+			setBarsHidden(false, for: feedList, animated: false)
+		}
+	}
+
+	private static func setBarsHidden(_ hidden: Bool, for controller: UIViewController, animated: Bool) {
+		hidesBars = hidden
+		controller.navigationController?.setNavigationBarHidden(hidden, animated: animated)
+		controller.navigationController?.setToolbarHidden(hidden, animated: animated)
 	}
 }

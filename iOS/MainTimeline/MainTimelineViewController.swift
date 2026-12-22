@@ -254,6 +254,7 @@ final class MainTimelineViewController: UIViewController, UndoableCommandRunner 
 		Self.logger.debug("MainTimelineViewController: viewWillAppear")
 
 		super.viewWillAppear(animated)
+		HomePresenter.articleListWillAppear(self, animated: animated)
 		self.navigationController?.isToolbarHidden = false
 
 		// If the nav bar is hidden, fade it in to avoid it showing stuff as it is getting laid out

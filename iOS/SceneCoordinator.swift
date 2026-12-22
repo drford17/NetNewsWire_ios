@@ -1246,32 +1246,31 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 	}
 
-	/// Opens a folder, feed or smart feed picked on the home screen, even when its section is collapsed or filtered.
-	/// Runs covered by the home screen, so it does not animate. Reports whether the list really opened.
-	func openFromHome(_ sidebarItem: SidebarItem, completion: @escaping @MainActor (Bool) -> Void) {
+	/// Makes a folder, feed or smart feed picked on the home screen selectable, even when its section is collapsed or filtered.
+	func prepareToOpenFromHome(_ sidebarItem: SidebarItem, completion: @escaping @MainActor (Bool) -> Void) {
 		if let account = sidebarItem.account {
 			markExpanded(account)
 		} else {
 			markExpanded(SmartFeedsController.shared)
 		}
 		ensureFeedIsAvailableToSelect(sidebarItem) {
-			UIView.performWithoutAnimation {
-				self.selectFeed(sidebarItem) {
-					completion(self.timelineFeed as AnyObject? === sidebarItem as AnyObject)
-				}
-			}
+			completion(self.indexPathFor(sidebarItem as AnyObject) != nil)
 		}
 	}
 
-	/// Prepares the search screen while covered. `ready` uncovers it and then runs the given action, which starts the search.
-	func openSearchFromHome(ready: @escaping @MainActor (@escaping @MainActor () -> Void) -> Void) {
-		selectSidebarItem(indexPath: nil) {
-			UIView.performWithoutAnimation {
-				self.rootSplitViewController.showColumn(.supplementary)
-			}
-			ready {
-				self.mainTimelineViewController?.showSearchAll()
-			}
+	/// Pushes the article list and starts the search once it has arrived.
+	func openSearchFromHome(completion: @escaping @MainActor () -> Void) {
+		rootSplitViewController.showColumn(.supplementary)
+		let startSearch: @MainActor () -> Void = {
+			self.mainTimelineViewController?.showSearchAll()
+			completion()
+		}
+		guard let transition = mainFeedCollectionViewController.navigationController?.transitionCoordinator else {
+			startSearch()
+			return
+		}
+		transition.animate(alongsideTransition: nil) { _ in
+			startSearch()
 		}
 	}
 
@@ -1995,7 +1994,7 @@ extension SceneCoordinator: UINavigationControllerDelegate {
 		}
 
 		// If we are showing the Feeds and only the feeds start clearing stuff
-		if viewController === mainFeedCollectionViewController && !isTimelineViewControllerPending {
+		if viewController === mainFeedCollectionViewController && !isTimelineViewControllerPending && !HomePresenter.isOpening {
 			activityManager.invalidateCurrentActivities()
 			selectFeed(nil, animations: [.scroll, .select, .navigation])
 			return
