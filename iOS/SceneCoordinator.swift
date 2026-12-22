@@ -1246,6 +1246,18 @@ struct SidebarItemNode: Hashable, Sendable {
 		}
 	}
 
+	/// Opens a folder, feed or smart feed picked on the home screen, even when its section is collapsed or filtered.
+	func openFromHome(_ sidebarItem: SidebarItem) {
+		if let account = sidebarItem.account {
+			markExpanded(account)
+		} else {
+			markExpanded(SmartFeedsController.shared)
+		}
+		ensureFeedIsAvailableToSelect(sidebarItem) {
+			self.selectFeed(sidebarItem, animations: [.navigation, .scroll])
+		}
+	}
+
 	func selectTodayFeed(completion: (() -> Void)? = nil) {
 		selectSmartFeed(SmartFeedsController.shared.todayFeed, completion: completion)
 	}

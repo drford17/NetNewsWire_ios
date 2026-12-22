@@ -8,10 +8,10 @@
 import SwiftUI
 
 struct TodayView: View {
-	let onClose: @MainActor () -> Void
+	let store: BriefingStore
+	let onSettings: () -> Void
 
-	@State private var store = BriefingStore()
-	@State private var showSettings = false
+	@Environment(\.scenePhase) private var scenePhase
 	@Namespace private var zoom
 
 	var body: some View {
@@ -20,45 +20,29 @@ struct TodayView: View {
 				VStack(alignment: .leading, spacing: 0) {
 					header
 
-					if let weather = store.extras?.weather {
-						WeatherCard(weather: weather)
-							.padding(.horizontal, 16)
-							.padding(.top, 14)
-					}
-
 					if let message = store.errorMessage {
-						StatusCard(message: message) {
-							showSettings = true
-						}
-						.padding(.horizontal, 16)
-						.padding(.top, 12)
-					}
-
-					if !store.briefing.isEmpty {
-						BriefingCard(articles: store.briefing)
+						StatusCard(message: message, onSettings: onSettings)
 							.padding(.horizontal, 16)
 							.padding(.top, 12)
 					}
 
-					if let top = store.topStory {
-						SectionTitle(title: String(localized: "Top-Story"), tint: BriefingStyle.accent)
-							.padding(.horizontal, 20)
-							.padding(.top, 28)
-							.padding(.bottom, 10)
-						NavigationLink(value: top) {
-							HeroCard(article: top)
+					VStack(spacing: 12) {
+						if !store.austrianBriefing.isEmpty {
+							BriefingCard(title: "Briefing Österreich", articles: store.austrianBriefing)
 						}
-						.buttonStyle(PressableCardStyle())
-						.zoomSource(top.id)
-						.padding(.horizontal, 16)
+						if !store.globalBriefing.isEmpty {
+							BriefingCard(title: "Briefing Welt", articles: store.globalBriefing)
+						}
 					}
+					.padding(.horizontal, 16)
+					.padding(.top, 14)
 
 					ForEach(BriefingTopic.allCases) { topic in
 						let items = store.articles(for: topic)
 						let markets = topic == .wirtschaft ? store.extras : nil
 						if !items.isEmpty || !(markets?.markets ?? []).isEmpty {
 							TopicSection(topic: topic, articles: items, extras: markets)
-								.padding(.top, 28)
+								.padding(.top, 32)
 						}
 					}
 
@@ -74,58 +58,57 @@ struct TodayView: View {
 			.sensoryFeedback(.impact(weight: .light), trigger: store.lastRefresh)
 			.background(Color.black.ignoresSafeArea())
 			.scrollContentBackground(.hidden)
+			// Keeps the clock readable while photos scroll underneath.
+			.safeAreaInset(edge: .top, spacing: 0) {
+				Color.clear
+					.frame(height: 0)
+					.background(.black.opacity(0.85))
+			}
+			.toolbar(.hidden, for: .navigationBar)
 			.refreshable {
 				await store.refresh()
 			}
 			.task {
-				await store.refresh()
+				await store.refreshIfStale()
 			}
-			.toolbar {
-				ToolbarItem(placement: .topBarLeading) {
-					Button {
-						onClose()
-					} label: {
-						Image(systemName: "list.bullet")
+			.onChange(of: scenePhase) { _, phase in
+				if phase == .active {
+					Task {
+						await store.refreshIfStale()
 					}
-					.accessibilityLabel(Text("Feeds"))
-				}
-				ToolbarItem(placement: .topBarTrailing) {
-					Button {
-						showSettings = true
-					} label: {
-						Image(systemName: "gearshape")
-					}
-					.accessibilityLabel(Text("Briefing Settings"))
 				}
 			}
 			.navigationDestination(for: SidecarArticle.self) { article in
 				BriefingArticleView(article: article, related: store.related(to: article), store: store)
 					.navigationTransition(.zoom(sourceID: article.id, in: zoom))
 			}
+			.navigationDestination(for: BriefingLine.self) { line in
+				BriefingArticleView(article: line.article, related: store.related(to: line.article), store: store)
+			}
 			.navigationDestination(for: BriefingTopic.self) { topic in
 				TopicView(topic: topic, store: store)
 			}
-			.sheet(isPresented: $showSettings) {
-				BriefingSettingsView(store: store) {
-					Task {
-						await store.refresh()
-					}
-				}
-			}
 		}
 		.environment(\.zoomNamespace, zoom)
-		.tint(BriefingStyle.accent)
-		.preferredColorScheme(.dark)
 	}
 
+	/// Date and weather share one line above the title.
 	private var header: some View {
-		VStack(alignment: .leading, spacing: 2) {
-			Text(Date.now.formatted(Date.FormatStyle(locale: Locale(identifier: "de_AT")).weekday(.wide).day().month(.wide)))
-				.font(.subheadline.weight(.semibold))
-				.foregroundStyle(BriefingStyle.secondaryText)
-				.textCase(.uppercase)
+		VStack(alignment: .leading, spacing: 0) {
+			HStack(alignment: .center) {
+				Text(Date.now.formatted(Date.FormatStyle(locale: Locale(identifier: "de_AT")).weekday(.wide).day().month(.wide)))
+					.font(BriefingFont.tileTitle)
+					.foregroundStyle(BriefingStyle.secondaryText)
+					.lineLimit(1)
+					.minimumScaleFactor(0.8)
+				Spacer(minLength: 8)
+				if let weather = store.extras?.weather {
+					InlineWeather(weather: weather)
+				}
+			}
+			.frame(minHeight: 36)
 			Text("Heute")
-				.font(.largeTitle.weight(.heavy))
+				.font(BriefingFont.screenTitle)
 				.foregroundStyle(.white)
 		}
 		.padding(.horizontal, 20)
@@ -133,98 +116,116 @@ struct TodayView: View {
 	}
 }
 
-/// The AI briefing: the day's most important stories, one sentence each.
+/// A briefing line opens the same article as its card further down, but without the card's zoom.
+private struct BriefingLine: Hashable {
+	let article: SidecarArticle
+}
+
+/// The most important stories of one region, one headline each.
 private struct BriefingCard: View {
+	let title: String
 	let articles: [SidecarArticle]
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 12) {
 			HStack(spacing: 8) {
 				Image(systemName: "sparkles")
-				Text("Dein Briefing")
-					.textCase(.uppercase)
+				Text(title)
 			}
-			.font(.footnote.weight(.bold))
-			.foregroundStyle(BriefingStyle.accent)
+			.font(BriefingFont.headline)
+			.foregroundStyle(.white)
 
 			VStack(alignment: .leading, spacing: 10) {
 				ForEach(articles) { article in
-					NavigationLink(value: article) {
+					NavigationLink(value: BriefingLine(article: article)) {
 						HStack(alignment: .firstTextBaseline, spacing: 10) {
 							Circle()
-								.fill(BriefingTopic.tint(for: article.topic))
-								.frame(width: 7, height: 7)
+								.fill(BriefingStyle.secondaryText)
+								.frame(width: 6, height: 6)
 								.alignmentGuide(.firstTextBaseline) { dimensions in
-									dimensions[.bottom] - 1
+									dimensions[.bottom] + 3
 								}
 							Text(article.titleDe ?? article.bullets.first ?? article.displayTitle)
-								.font(.callout)
+								.font(BriefingFont.body)
 								.foregroundStyle(.white)
 								.multilineTextAlignment(.leading)
 								.frame(maxWidth: .infinity, alignment: .leading)
 						}
+						.contentShape(Rectangle())
 					}
 					.buttonStyle(PressableCardStyle())
-					.zoomSource(article.id)
 				}
 			}
 		}
-		.padding(18)
+		.padding(16)
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.background(BriefingStyle.card)
-		.clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+		.clipShape(RoundedRectangle(cornerRadius: BriefingStyle.cornerRadius, style: .continuous))
 	}
 }
 
-/// One topic: coloured title, two photo tiles, then rows with thumbnails.
+/// One topic: title, large lead story (Österreich and Welt), two photo tiles, then rows with thumbnails.
 private struct TopicSection: View {
 	let topic: BriefingTopic
 	let articles: [SidecarArticle]
 	let extras: BriefingExtras?
 
-	/// Big photo tiles only for articles that have a photo.
+	/// The most important story with a photo among the first three.
+	private var lead: SidecarArticle? {
+		guard topic == .oesterreich || topic == .welt else {
+			return nil
+		}
+		return articles.prefix(3).first { $0.imageURL != nil }
+	}
+
+	/// Photo tiles come in pairs and only for articles that have a photo.
 	private var tiles: [SidecarArticle] {
-		Array(articles.filter { $0.imageURL != nil }.prefix(2))
+		let withPhoto = articles.filter { $0.imageURL != nil && $0.id != lead?.id }
+		return withPhoto.count >= 2 ? Array(withPhoto.prefix(2)) : []
 	}
 
 	private var rows: [SidecarArticle] {
-		let tileIDs = Set(tiles.map(\.id))
-		return Array(articles.filter { !tileIDs.contains($0.id) }.prefix(tiles.isEmpty ? 4 : 3))
+		let shown = Set(tiles.map(\.id) + [lead?.id].compactMap { $0 })
+		return Array(articles.filter { !shown.contains($0.id) }.prefix(3))
 	}
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 12) {
-			HStack(alignment: .firstTextBaseline) {
-				SectionTitle(title: topic.rawValue, tint: topic.tint)
-				Spacer()
-				NavigationLink(value: topic) {
-					Text("Alle")
-						.font(.subheadline)
+			NavigationLink(value: topic) {
+				HStack(spacing: 6) {
+					SectionTitle(title: topic.rawValue)
+					Image(systemName: "chevron.right")
+						.font(BriefingFont.headline)
 						.foregroundStyle(BriefingStyle.secondaryText)
+					Spacer(minLength: 0)
 				}
+				.contentShape(Rectangle())
 			}
+			.buttonStyle(.plain)
 			.padding(.horizontal, 4)
 
-			if let quotes = extras?.markets, !quotes.isEmpty {
-				MarketsCard(quotes: quotes, brief: extras?.marketBrief, summary: extras?.marketSummary)
+			if let extras, !(extras.markets ?? []).isEmpty {
+				MarketsOverview(extras: extras)
 			}
 
-			if tiles.count == 2 {
+			if let lead {
+				NavigationLink(value: lead) {
+					HeroCard(article: lead)
+				}
+				.buttonStyle(PressableCardStyle())
+				.zoomSource(lead.id)
+			}
+
+			if !tiles.isEmpty {
 				HStack(alignment: .top, spacing: 12) {
 					ForEach(tiles) { article in
 						NavigationLink(value: article) {
-							TileCard(article: article, tint: topic.tint)
+							TileCard(article: article)
 						}
 						.buttonStyle(PressableCardStyle())
-						.zoomSource(topic.id)
+						.zoomSource(article.id)
 					}
 				}
-			} else if let only = tiles.first {
-				NavigationLink(value: only) {
-					HeroCard(article: only)
-				}
-				.buttonStyle(PressableCardStyle())
-				.zoomSource(only.id)
 			}
 
 			if !rows.isEmpty {
@@ -232,18 +233,18 @@ private struct TopicSection: View {
 					ForEach(Array(rows.enumerated()), id: \.element.id) { index, article in
 						if index > 0 {
 							Divider()
-								.overlay(Color(white: 0.22))
+								.overlay(BriefingStyle.separator)
 								.padding(.leading, 12)
 						}
 						NavigationLink(value: article) {
-							RowCard(article: article, tint: topic.tint)
+							RowCard(article: article)
 						}
 						.buttonStyle(PressableCardStyle())
 						.zoomSource(article.id)
 					}
 				}
 				.background(BriefingStyle.card)
-				.clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+				.clipShape(RoundedRectangle(cornerRadius: BriefingStyle.cornerRadius, style: .continuous))
 			}
 		}
 		.padding(.horizontal, 16)
@@ -257,15 +258,15 @@ private struct StatusCard: View {
 	var body: some View {
 		VStack(alignment: .leading, spacing: 10) {
 			Label(message, systemImage: "exclamationmark.triangle.fill")
-				.font(.callout)
+				.font(BriefingFont.body)
 				.foregroundStyle(.white)
 			Button("Einstellungen öffnen", action: onSettings)
-				.font(.callout.weight(.semibold))
+				.font(BriefingFont.headline)
 		}
 		.padding(16)
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.background(BriefingStyle.card)
-		.clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+		.clipShape(RoundedRectangle(cornerRadius: BriefingStyle.cornerRadius, style: .continuous))
 	}
 }
 
@@ -275,8 +276,8 @@ private struct SkeletonFeed: View {
 		VStack(alignment: .leading, spacing: 12) {
 			HeroCard(article: .placeholder(0))
 			HStack(alignment: .top, spacing: 12) {
-				TileCard(article: .placeholder(1), tint: .gray)
-				TileCard(article: .placeholder(2), tint: .gray)
+				TileCard(article: .placeholder(1))
+				TileCard(article: .placeholder(2))
 			}
 		}
 		.padding(.horizontal, 16)

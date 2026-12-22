@@ -9,31 +9,32 @@ import SwiftUI
 import SafariServices
 
 enum BriefingStyle {
-	static let accent = Color(red: 1.0, green: 0.216, blue: 0.373) // #FF375F
+	/// White, like the labels in Apple's own dark apps. Colour is kept for meaning only (prices, weather).
+	static let accent = Color.white
 	static let card = Color(white: 0.11)                             // #1C1C1E
 	static let cardRaised = Color(white: 0.17)                       // #2C2C2E
 	static let secondaryText = Color(white: 0.6)
+	static let bodyText = Color(white: 0.85)
+	static let separator = Color(white: 0.22)
 	static let cornerRadius: CGFloat = 20
+	static let thumbnailRadius: CGFloat = 12
+}
+
+/// The only text styles used on the briefing screens: SF Pro in Apple's own sizes, bold or semibold for titles.
+enum BriefingFont {
+	static let screenTitle = Font.largeTitle.bold()
+	static let articleTitle = Font.title.bold()
+	static let sectionTitle = Font.title2.bold()
+	static let cardTitle = Font.title3.weight(.semibold)
+	static let headline = Font.headline
+	static let tileTitle = Font.subheadline.weight(.semibold)
+	static let body = Font.body
+	static let detail = Font.subheadline
+	static let meta = Font.footnote
+	static let metaStrong = Font.footnote.weight(.semibold)
 }
 
 extension BriefingTopic {
-
-	var tint: Color {
-		switch self {
-		case .welt:
-			.orange
-		case .oesterreich:
-			Color(red: 1.0, green: 0.27, blue: 0.23)
-		case .wirtschaft:
-			.mint
-		case .ios:
-			.blue
-		case .android:
-			.green
-		case .kodi:
-			.teal
-		}
-	}
 
 	var symbol: String {
 		switch self {
@@ -50,13 +51,6 @@ extension BriefingTopic {
 		case .kodi:
 			"tv.fill"
 		}
-	}
-
-	static func tint(for topic: String?) -> Color {
-		guard let topic, let match = BriefingTopic(rawValue: topic) else {
-			return BriefingStyle.accent
-		}
-		return match.tint
 	}
 }
 
@@ -106,13 +100,13 @@ extension View {
 		}
 	}
 
-	/// Liquid Glass capsule on iOS 26 and later, tinted capsule before.
+	/// Tab bar shrinks while reading down, like in Apple's apps (iOS 26 and later).
 	@ViewBuilder
-	func glassCapsule(tint: Color) -> some View {
+	func minimizingTabBar() -> some View {
 		if #available(iOS 26.0, *) {
-			self.glassEffect(.regular.tint(tint.opacity(0.35)), in: Capsule())
+			self.tabBarMinimizeBehavior(.onScrollDown)
 		} else {
-			self.background(tint.opacity(0.18), in: Capsule())
+			self
 		}
 	}
 }
@@ -129,11 +123,10 @@ extension SidecarArticle {
 /// Remote article picture with a tinted placeholder; fills its frame.
 struct ArticleImage: View {
 	let url: URL?
-	let tint: Color
 
 	var body: some View {
 		Rectangle()
-			.fill(tint.opacity(0.18))
+			.fill(BriefingStyle.cardRaised)
 			.overlay {
 				if let url {
 					AsyncImage(url: url, transaction: Transaction(animation: .easeOut(duration: 0.25))) { phase in
@@ -155,7 +148,7 @@ struct ArticleImage: View {
 	private var placeholder: some View {
 		Image(systemName: "newspaper")
 			.font(.title2)
-			.foregroundStyle(tint.opacity(0.6))
+			.foregroundStyle(BriefingStyle.secondaryText)
 	}
 }
 
@@ -168,21 +161,20 @@ struct PriorityBadge: View {
 				.font(.caption.weight(.semibold))
 				.padding(.horizontal, 9)
 				.padding(.vertical, 4)
-				.glassCapsule(tint: BriefingStyle.accent)
-				.foregroundStyle(.white)
+				.background(.white, in: Capsule())
+				.foregroundStyle(.black)
 		}
 	}
 }
 
-/// Section title in the topic colour, Apple News style.
+/// Section title, Apple News style.
 struct SectionTitle: View {
 	let title: String
-	let tint: Color
 
 	var body: some View {
 		Text(title)
-			.font(.title2.weight(.heavy))
-			.foregroundStyle(tint)
+			.font(BriefingFont.sectionTitle)
+			.foregroundStyle(.white)
 	}
 }
 
@@ -192,25 +184,25 @@ struct HeroCard: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
-			ArticleImage(url: article.imageURL, tint: BriefingTopic.tint(for: article.topic))
+			ArticleImage(url: article.imageURL)
 				.aspectRatio(4 / 3, contentMode: .fit)
 			VStack(alignment: .leading, spacing: 8) {
 				HStack {
 					Text(article.metaLine)
-						.font(.footnote.weight(.semibold))
+						.font(BriefingFont.meta)
 						.foregroundStyle(BriefingStyle.secondaryText)
 						.lineLimit(1)
 					Spacer(minLength: 8)
 					PriorityBadge(priority: article.priority)
 				}
 				Text(article.displayTitle)
-					.font(.title2.weight(.bold))
+					.font(BriefingFont.sectionTitle)
 					.foregroundStyle(.white)
 					.multilineTextAlignment(.leading)
 				if let first = article.bullets.first {
 					Text(first)
-						.font(.subheadline)
-						.foregroundStyle(Color(white: 0.78))
+						.font(BriefingFont.detail)
+						.foregroundStyle(BriefingStyle.bodyText)
 						.lineLimit(3)
 				}
 			}
@@ -224,19 +216,18 @@ struct HeroCard: View {
 /// Square photo card used two per row.
 struct TileCard: View {
 	let article: SidecarArticle
-	let tint: Color
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
-			ArticleImage(url: article.imageURL, tint: tint)
+			ArticleImage(url: article.imageURL)
 				.aspectRatio(1, contentMode: .fit)
 			VStack(alignment: .leading, spacing: 4) {
 				Text(article.feed ?? "")
-					.font(.caption.weight(.bold))
+					.font(BriefingFont.meta)
 					.foregroundStyle(BriefingStyle.secondaryText)
 					.lineLimit(1)
 				Text(article.displayTitle)
-					.font(.subheadline.weight(.bold))
+					.font(BriefingFont.tileTitle)
 					.foregroundStyle(.white)
 					.lineLimit(4)
 					.multilineTextAlignment(.leading)
@@ -246,33 +237,32 @@ struct TileCard: View {
 		}
 		.frame(maxHeight: .infinity, alignment: .top)
 		.background(BriefingStyle.card)
-		.clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+		.clipShape(RoundedRectangle(cornerRadius: BriefingStyle.cornerRadius, style: .continuous))
 	}
 }
 
 /// Text row with a thumbnail on the right.
 struct RowCard: View {
 	let article: SidecarArticle
-	let tint: Color
 
 	var body: some View {
 		HStack(alignment: .center, spacing: 12) {
 			VStack(alignment: .leading, spacing: 4) {
 				Text(article.metaLine)
-					.font(.caption.weight(.semibold))
+					.font(BriefingFont.meta)
 					.foregroundStyle(BriefingStyle.secondaryText)
 					.lineLimit(1)
 				Text(article.displayTitle)
-					.font(.body.weight(.semibold))
+					.font(BriefingFont.headline)
 					.foregroundStyle(.white)
 					.lineLimit(3)
 					.multilineTextAlignment(.leading)
 			}
 			.frame(maxWidth: .infinity, alignment: .leading)
 			if article.imageURL != nil {
-				ArticleImage(url: article.imageURL, tint: tint)
+				ArticleImage(url: article.imageURL)
 					.frame(width: 84, height: 84)
-					.clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+					.clipShape(RoundedRectangle(cornerRadius: BriefingStyle.thumbnailRadius, style: .continuous))
 			}
 		}
 		.padding(12)

@@ -1153,7 +1153,7 @@ private extension MainTimelineViewController {
 		navigationItem.rightBarButtonItem = shouldShowFilterButton ? filterButton : nil
 
 		if isReadArticlesFiltered {
-			filterButton.tintColor = Assets.Colors.primaryAccent
+			filterButton.tintColor = .white
 			filterButton.accLabelText = NSLocalizedString("Selected - Filter Read Articles", comment: "Selected - Filter Read Articles")
 		} else {
 			filterButton.tintColor = .label

@@ -81,7 +81,39 @@ enum WeatherStyle {
 	}
 }
 
-/// Compact Vienna weather card: now, then the next days.
+/// Icon and temperature for the date line; a tap opens the forecast.
+struct InlineWeather: View {
+	let weather: BriefingWeather
+	@State private var showForecast = false
+
+	var body: some View {
+		Button {
+			showForecast = true
+		} label: {
+			HStack(spacing: 6) {
+				Image(systemName: WeatherStyle.symbol(for: weather.code))
+					.symbolRenderingMode(.multicolor)
+				Text(WeatherStyle.degrees(weather.temperature))
+					.foregroundStyle(.white)
+			}
+			.font(BriefingFont.tileTitle)
+			.padding(.vertical, 8)
+			.padding(.leading, 16)
+			.contentShape(Rectangle())
+		}
+		.buttonStyle(.plain)
+		.accessibilityLabel(Text("Wien, \(WeatherStyle.text(for: weather.code)), \(WeatherStyle.degrees(weather.temperature))"))
+		.sheet(isPresented: $showForecast) {
+			WeatherCard(weather: weather)
+				.padding(.horizontal, 16)
+				.presentationDetents([.height(290)])
+				.presentationDragIndicator(.visible)
+				.preferredColorScheme(.dark)
+		}
+	}
+}
+
+/// Vienna forecast: now, then the next days.
 struct WeatherCard: View {
 	let weather: BriefingWeather
 
@@ -93,32 +125,32 @@ struct WeatherCard: View {
 					.font(.system(size: 40))
 				VStack(alignment: .leading, spacing: 2) {
 					Text("Wien")
-						.font(.subheadline.weight(.semibold))
+						.font(BriefingFont.tileTitle)
 						.foregroundStyle(BriefingStyle.secondaryText)
 					Text(WeatherStyle.degrees(weather.temperature))
-						.font(.system(size: 38, weight: .semibold))
+						.font(BriefingFont.screenTitle)
 						.foregroundStyle(.white)
 				}
 				Spacer(minLength: 8)
 				VStack(alignment: .trailing, spacing: 3) {
 					Text(WeatherStyle.text(for: weather.code))
-						.font(.subheadline.weight(.semibold))
+						.font(BriefingFont.tileTitle)
 						.foregroundStyle(.white)
 					if let today = weather.days.first {
 						Text("H: \(WeatherStyle.degrees(today.high))  T: \(WeatherStyle.degrees(today.low))")
-							.font(.footnote)
+							.font(BriefingFont.meta)
 							.foregroundStyle(BriefingStyle.secondaryText)
 					}
 					if let feelsLike = weather.feelsLike {
 						Text("Gefühlt \(WeatherStyle.degrees(feelsLike))")
-							.font(.footnote)
+							.font(BriefingFont.meta)
 							.foregroundStyle(BriefingStyle.secondaryText)
 					}
 				}
 			}
 
 			Divider()
-				.overlay(Color(white: 0.22))
+				.overlay(BriefingStyle.separator)
 
 			HStack(spacing: 0) {
 				ForEach(Array(weather.days.prefix(5).enumerated()), id: \.element.id) { index, day in
@@ -131,7 +163,7 @@ struct WeatherCard: View {
 							.font(.title3)
 							.frame(height: 24)
 						Text(WeatherStyle.degrees(day.high))
-							.font(.subheadline.weight(.semibold))
+							.font(BriefingFont.tileTitle)
 							.foregroundStyle(.white)
 						Text(WeatherStyle.degrees(day.low))
 							.font(.caption)
@@ -142,86 +174,144 @@ struct WeatherCard: View {
 			}
 		}
 		.padding(16)
-		.background(
-			LinearGradient(colors: [Color(red: 0.11, green: 0.16, blue: 0.27), BriefingStyle.card],
-						   startPoint: .topLeading, endPoint: .bottomTrailing)
-		)
-		.clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+		.background(BriefingStyle.card)
+		.clipShape(RoundedRectangle(cornerRadius: BriefingStyle.cornerRadius, style: .continuous))
 	}
 }
 
-/// Market list in the style of Apple Stocks (name, day curve, price and change) plus the AI explanation.
-struct MarketsCard: View {
-	let quotes: [MarketQuote]
-	let brief: MarketBrief?
-	let summary: String?
+/// Markets on "Heute": one swipeable row of small price tiles and a short explanation.
+struct MarketsOverview: View {
+	let extras: BriefingExtras
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 0) {
-			ForEach(Array(quotes.enumerated()), id: \.element.id) { index, quote in
-				if index > 0 {
-					Divider()
-						.overlay(Color(white: 0.2))
+		VStack(alignment: .leading, spacing: 12) {
+			ScrollView(.horizontal) {
+				HStack(spacing: 10) {
+					ForEach(extras.markets ?? []) { quote in
+						QuoteTile(quote: quote)
+					}
 				}
-				QuoteRow(quote: quote)
 			}
+			.scrollIndicators(.hidden)
+			.contentMargins(.horizontal, 16, for: .scrollContent)
+			.padding(.horizontal, -16) // tiles run to the screen edges
 
-			if let brief, !brief.headline.isEmpty || !brief.points.isEmpty {
-				MarketBriefView(brief: brief)
-					.padding(.top, 18)
-			} else if let summary, !summary.isEmpty {
-				MarketBriefView(brief: MarketBrief(headline: "", points: [summary]))
-					.padding(.top, 18)
+			MarketBriefCard(extras: extras)
+		}
+	}
+}
+
+/// All prices as a list in the style of Apple Stocks, for the Wirtschaft page.
+struct MarketsList: View {
+	let extras: BriefingExtras
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 12) {
+			VStack(spacing: 0) {
+				ForEach(Array((extras.markets ?? []).enumerated()), id: \.element.id) { index, quote in
+					if index > 0 {
+						Divider()
+							.overlay(BriefingStyle.separator)
+					}
+					QuoteRow(quote: quote)
+				}
 			}
+			.padding(.horizontal, 16)
+			.padding(.vertical, 4)
+			.background(BriefingStyle.card)
+			.clipShape(RoundedRectangle(cornerRadius: BriefingStyle.cornerRadius, style: .continuous))
+
+			MarketBriefCard(extras: extras)
 
 			Text("Kurse verzögert · keine Anlageberatung")
-				.font(.caption2)
+				.font(BriefingFont.meta)
 				.foregroundStyle(BriefingStyle.secondaryText)
-				.padding(.top, 14)
+				.padding(.horizontal, 4)
 		}
-		.padding(16)
+	}
+}
+
+private extension MarketQuote {
+
+	private static let locale = Locale(identifier: "de_AT")
+
+	/// Green and red as in Apple Stocks.
+	var trendColor: Color {
+		changePct >= 0 ? .green : .red
+	}
+
+	var priceText: String {
+		let digits = price < 10 ? 4 : (price < 10_000 ? 2 : 0)
+		return price.formatted(.number.precision(.fractionLength(digits)).locale(Self.locale))
+	}
+
+	var changeText: String {
+		(changePct / 100).formatted(.percent.precision(.fractionLength(2)).sign(strategy: .always()).locale(Self.locale))
+	}
+}
+
+private struct QuoteTile: View {
+	let quote: MarketQuote
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 2) {
+			Text(quote.name)
+				.font(BriefingFont.metaStrong)
+				.foregroundStyle(BriefingStyle.secondaryText)
+				.lineLimit(1)
+			if let points = quote.points, points.count > 1 {
+				Sparkline(points: points, baseline: quote.previousClose, color: quote.trendColor)
+					.frame(height: 26)
+					.padding(.vertical, 6)
+			}
+			Text(quote.priceText)
+				.font(BriefingFont.headline.monospacedDigit())
+				.foregroundStyle(.white)
+				.lineLimit(1)
+				.minimumScaleFactor(0.8)
+			Text(quote.changeText)
+				.font(BriefingFont.metaStrong.monospacedDigit())
+				.foregroundStyle(quote.trendColor)
+				.lineLimit(1)
+		}
+		.frame(width: 104, alignment: .leading)
+		.padding(12)
 		.background(BriefingStyle.card)
-		.clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+		.clipShape(RoundedRectangle(cornerRadius: BriefingStyle.cornerRadius, style: .continuous))
+		.accessibilityElement(children: .combine)
 	}
 }
 
 private struct QuoteRow: View {
 	let quote: MarketQuote
 
-	private static let locale = Locale(identifier: "de_AT")
-
-	private var tint: Color {
-		quote.changePct >= 0 ? Color(red: 0.2, green: 0.78, blue: 0.35) : Color(red: 1.0, green: 0.27, blue: 0.23)
-	}
-
 	var body: some View {
 		HStack(spacing: 12) {
 			Text(quote.name)
-				.font(.body.weight(.semibold))
+				.font(BriefingFont.headline)
 				.foregroundStyle(.white)
 				.lineLimit(1)
 				.minimumScaleFactor(0.8)
 				.frame(maxWidth: .infinity, alignment: .leading)
 
-			Sparkline(points: quote.points ?? [], baseline: quote.previousClose, color: tint)
-				.frame(width: 76, height: 30)
-
-			VStack(alignment: .trailing, spacing: 4) {
-				Text(quote.price.formatted(.number.precision(.fractionLength(quote.price < 10 ? 4 : 2)).locale(Self.locale)))
-					.font(.subheadline.weight(.semibold).monospacedDigit())
-					.foregroundStyle(.white)
-					.lineLimit(1)
-				Text((quote.changePct / 100).formatted(.percent.precision(.fractionLength(2)).sign(strategy: .always()).locale(Self.locale)))
-					.font(.caption.weight(.bold).monospacedDigit())
-					.foregroundStyle(.white)
-					.frame(minWidth: 64, alignment: .trailing)
-					.padding(.horizontal, 6)
-					.padding(.vertical, 3)
-					.background(tint, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+			if let points = quote.points, points.count > 1 {
+				Sparkline(points: points, baseline: quote.previousClose, color: quote.trendColor)
+					.frame(width: 72, height: 26)
 			}
-			.frame(width: 104, alignment: .trailing)
+
+			VStack(alignment: .trailing, spacing: 2) {
+				Text(quote.priceText)
+					.font(BriefingFont.headline.monospacedDigit())
+					.foregroundStyle(.white)
+				Text(quote.changeText)
+					.font(BriefingFont.metaStrong.monospacedDigit())
+					.foregroundStyle(quote.trendColor)
+			}
+			.lineLimit(1)
+			.frame(minWidth: 84, alignment: .trailing)
 		}
 		.padding(.vertical, 10)
+		.accessibilityElement(children: .combine)
 	}
 }
 
@@ -285,43 +375,74 @@ struct Sparkline: View {
 	}
 }
 
-/// Bold headline plus short points instead of one long paragraph.
-private struct MarketBriefView: View {
-	let brief: MarketBrief
+/// What moved the markets: one sentence and a few short points, or a long text folded to four lines.
+private struct MarketBriefCard: View {
+	let extras: BriefingExtras
+	@State private var isExpanded = false
+
+	private var brief: MarketBrief? {
+		guard let brief = extras.marketBrief, !brief.headline.isEmpty || !brief.points.isEmpty else {
+			return nil
+		}
+		return brief
+	}
 
 	var body: some View {
-		VStack(alignment: .leading, spacing: 10) {
-			HStack(spacing: 8) {
-				Image(systemName: "sparkles")
-				Text("Was an den Märkten passiert")
-					.textCase(.uppercase)
-			}
-			.font(.footnote.weight(.bold))
-			.foregroundStyle(BriefingTopic.wirtschaft.tint)
+		if brief != nil || !(extras.marketSummary ?? "").isEmpty {
+			VStack(alignment: .leading, spacing: 10) {
+				HStack(spacing: 8) {
+					Image(systemName: "sparkles")
+					Text("Märkte heute")
+				}
+				.font(BriefingFont.headline)
+				.foregroundStyle(.white)
 
-			if !brief.headline.isEmpty {
-				Text(brief.headline)
-					.font(.headline)
-					.foregroundStyle(.white)
-					.fixedSize(horizontal: false, vertical: true)
-			}
-
-			VStack(alignment: .leading, spacing: 8) {
-				ForEach(brief.points, id: \.self) { point in
-					HStack(alignment: .firstTextBaseline, spacing: 10) {
-						Circle()
-							.fill(BriefingTopic.wirtschaft.tint)
-							.frame(width: 6, height: 6)
-							.alignmentGuide(.firstTextBaseline) { dimensions in
-								dimensions[.bottom] - 1
-							}
-						Text(point)
-							.font(.subheadline)
-							.foregroundStyle(Color(white: 0.85))
-							.fixedSize(horizontal: false, vertical: true)
-					}
+				if let brief {
+					structured(brief)
+				} else if let summary = extras.marketSummary {
+					folded(summary)
 				}
 			}
+			.padding(16)
+			.frame(maxWidth: .infinity, alignment: .leading)
+			.background(BriefingStyle.card)
+			.clipShape(RoundedRectangle(cornerRadius: BriefingStyle.cornerRadius, style: .continuous))
 		}
+	}
+
+	@ViewBuilder
+	private func structured(_ brief: MarketBrief) -> some View {
+		if !brief.headline.isEmpty {
+			Text(brief.headline)
+				.font(BriefingFont.body)
+				.foregroundStyle(.white)
+				.fixedSize(horizontal: false, vertical: true)
+		}
+		ForEach(brief.points, id: \.self) { point in
+			HStack(alignment: .firstTextBaseline, spacing: 10) {
+				Text("•")
+					.foregroundStyle(BriefingStyle.secondaryText)
+				Text(point)
+					.foregroundStyle(BriefingStyle.bodyText)
+					.fixedSize(horizontal: false, vertical: true)
+			}
+			.font(BriefingFont.detail)
+		}
+	}
+
+	@ViewBuilder
+	private func folded(_ summary: String) -> some View {
+		Text(summary)
+			.font(BriefingFont.detail)
+			.foregroundStyle(BriefingStyle.bodyText)
+			.lineLimit(isExpanded ? nil : 4)
+		Button(isExpanded ? "Weniger" : "Mehr") {
+			withAnimation(.smooth(duration: 0.3)) {
+				isExpanded.toggle()
+			}
+		}
+		.font(BriefingFont.tileTitle)
+		.foregroundStyle(.white)
+		.buttonStyle(.plain)
 	}
 }

@@ -271,7 +271,7 @@ private extension MainTimelineCell {
 			indicatorView.isHidden = false
 		} else if !cellData.read {
 			indicatorView.iconImage = Assets.Images.unreadCellIndicator
-			indicatorView.tintColor = active ? .white : Assets.Colors.secondaryAccent
+			indicatorView.tintColor = .white
 			indicatorView.isHidden = false
 		} else {
 			indicatorView.isHidden = true

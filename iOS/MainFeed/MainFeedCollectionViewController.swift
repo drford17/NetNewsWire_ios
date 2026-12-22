@@ -144,7 +144,7 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	}
 
 	@objc func showToday(_ sender: Any?) {
-		TodayPresenter.present(from: self)
+		HomePresenter.present(from: self)
 	}
 
 	@objc func activityDidChange(_ note: Notification) {
@@ -191,7 +191,7 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	override func viewDidAppear(_ animated: Bool) {
 		super.viewDidAppear(animated)
 		self.deselectIfNeccessary()
-		TodayPresenter.presentOnLaunchIfNeeded(from: self)
+		HomePresenter.feedListDidAppear(self)
 	}
 
 	func deselectIfNeccessary() {
@@ -921,7 +921,7 @@ final class MainFeedCollectionViewController: UICollectionViewController, Undoab
 	}
 
 	func setFilterButtonToActive() {
-		filterButton.tintColor = Assets.Colors.primaryAccent
+		filterButton.tintColor = .white
 		filterButton?.accLabelText = NSLocalizedString("Selected - Filter Read Feeds", comment: "Selected - Filter Read Feeds")
 	}
 

@@ -49,6 +49,22 @@ struct SidecarArticle: Decodable, Identifiable, Hashable, Sendable {
 		return parts.joined(separator: " · ")
 	}
 
+	/// Austrian news, or an economy story that is about Austria.
+	var isAustrian: Bool {
+		if topic == BriefingTopic.oesterreich.rawValue {
+			return true
+		}
+		guard topic == BriefingTopic.wirtschaft.rawValue else {
+			return false
+		}
+		let words = ([displayTitle] + bullets).joined(separator: " ").lowercased().split { !$0.isLetter }
+		return words.contains { $0.hasPrefix("österreich") || Self.austrianWords.contains(String($0)) }
+	}
+
+	private static let austrianWords: Set<String> = [
+		"wien", "wiener", "graz", "linz", "salzburg", "innsbruck", "steiermark", "tirol", "atx", "oenb", "wifo", "ihs", "omv", "voestalpine", "övag", "asfinag", "öbb"
+	]
+
 	func withImage(_ newImage: String?) -> SidecarArticle {
 		SidecarArticle(url: url, feed: feed, title: title, published: published, image: newImage, summary: summary, priority: priority, topic: topic, story: story, titleDe: titleDe)
 	}
@@ -78,8 +94,8 @@ struct SidecarArticle: Decodable, Identifiable, Hashable, Sendable {
 }
 
 enum BriefingTopic: String, CaseIterable, Identifiable, Hashable, Sendable {
-	case welt = "Welt"
 	case oesterreich = "Österreich"
+	case welt = "Welt"
 	case wirtschaft = "Wirtschaft"
 	case ios = "iOS"
 	case android = "Android"
@@ -126,18 +142,22 @@ final class BriefingStore {
 		!token.isEmpty && URL(string: serverURL) != nil
 	}
 
-	/// The most important story that has a picture (among the top three), else the most important one.
-	var topStory: SidecarArticle? {
-		articles.prefix(3).first { $0.imageURL != nil } ?? articles.first
+	/// Everything about Austria, including economy stories that mention it.
+	var austrianBriefing: [SidecarArticle] {
+		Array(articles(for: .oesterreich).prefix(4))
 	}
 
-	/// The five most important stories, one line each, for the briefing card.
-	var briefing: [SidecarArticle] {
-		Array(articles.prefix(5))
+	/// The most important stories from the rest of the world.
+	var globalBriefing: [SidecarArticle] {
+		Array(articles.filter { !$0.isAustrian && ($0.topic == BriefingTopic.welt.rawValue || $0.topic == BriefingTopic.wirtschaft.rawValue) }.prefix(5))
 	}
 
+	/// Each story belongs to exactly one section.
 	func articles(for topic: BriefingTopic) -> [SidecarArticle] {
-		articles.filter { $0.topic == topic.rawValue && $0.id != topStory?.id }
+		if topic == .oesterreich {
+			return articles.filter(\.isAustrian)
+		}
+		return articles.filter { $0.topic == topic.rawValue && !$0.isAustrian }
 	}
 
 	/// Other sources on the same story first, then more from the same topic.
@@ -191,6 +211,14 @@ final class BriefingStore {
 		return (stories, coverage)
 	}
 
+	/// Loads again only after a few minutes, so the page does not reshuffle each time an article is closed.
+	func refreshIfStale() async {
+		guard !isLoading, Date.now.timeIntervalSince(lastRefresh) > 5 * 60 else {
+			return
+		}
+		await refresh()
+	}
+
 	func refresh() async {
 		guard isConfigured else {
 			errorMessage = String(localized: "Sidecar not set up yet: add its address and token.")
@@ -201,7 +229,13 @@ final class BriefingStore {
 			isLoading = false
 		}
 		do {
-			let curated = Self.curate(try await fetch(hours: 36, limit: 200, topic: nil, unread: true))
+			// Austria is asked for separately: its stories score lower and could drop out of the overall top 200.
+			async let everything = fetch(hours: 36, limit: 200, topic: nil, unread: true)
+			async let austria = fetch(hours: 36, limit: 60, topic: BriefingTopic.oesterreich.rawValue, unread: true)
+			var merged = try await everything
+			let known = Set(merged.map(\.url))
+			merged += ((try? await austria) ?? []).filter { !known.contains($0.url) }
+			let curated = Self.curate(merged)
 			articles = curated.stories
 			coverage = curated.coverage
 			errorMessage = nil

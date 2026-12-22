@@ -28,15 +28,11 @@ struct TopicView: View {
 		ScrollView {
 			VStack(alignment: .leading, spacing: 12) {
 				VStack(alignment: .leading, spacing: 6) {
-					Capsule()
-						.fill(topic.tint)
-						.frame(width: 44, height: 4)
-					Label(topic.rawValue, systemImage: topic.symbol)
-						.font(.largeTitle.weight(.heavy))
+					Text(topic.rawValue)
+						.font(BriefingFont.screenTitle)
 						.foregroundStyle(.white)
-						.labelStyle(.titleOnly)
 					Text("Sortiert nach Wichtigkeit")
-						.font(.subheadline)
+						.font(BriefingFont.detail)
 						.foregroundStyle(BriefingStyle.secondaryText)
 				}
 				.padding(.horizontal, 4)
@@ -47,8 +43,8 @@ struct TopicView: View {
 						.foregroundStyle(BriefingStyle.secondaryText)
 				}
 
-				if topic == .wirtschaft, let quotes = store.extras?.markets, !quotes.isEmpty {
-					MarketsCard(quotes: quotes, brief: store.extras?.marketBrief, summary: store.extras?.marketSummary)
+				if topic == .wirtschaft, let extras = store.extras, !(extras.markets ?? []).isEmpty {
+					MarketsList(extras: extras)
 				}
 
 				if let cover = articles.first {
@@ -62,7 +58,7 @@ struct TopicView: View {
 				if !grid.isEmpty {
 					TwoColumnGrid(grid) { article in
 						NavigationLink(value: article) {
-							TileCard(article: article, tint: topic.tint)
+							TileCard(article: article)
 						}
 						.buttonStyle(PressableCardStyle())
 						.zoomSource(article.id)
@@ -71,22 +67,21 @@ struct TopicView: View {
 
 				if !rows.isEmpty {
 					Text("Weitere Meldungen")
-						.font(.footnote.weight(.semibold))
-						.textCase(.uppercase)
-						.foregroundStyle(BriefingStyle.secondaryText)
+						.font(BriefingFont.cardTitle)
+						.foregroundStyle(.white)
 						.padding(.top, 14)
 						.padding(.horizontal, 4)
 					VStack(spacing: 0) {
 						ForEach(rows) { article in
 							NavigationLink(value: article) {
-								RowCard(article: article, tint: topic.tint)
+								RowCard(article: article)
 							}
 							.buttonStyle(PressableCardStyle())
 							.zoomSource(article.id)
 						}
 					}
 					.background(BriefingStyle.card)
-					.clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+					.clipShape(RoundedRectangle(cornerRadius: BriefingStyle.cornerRadius, style: .continuous))
 				}
 
 				if isLoading && articles.isEmpty {
@@ -129,26 +124,26 @@ private struct CoverCard: View {
 
 	var body: some View {
 		ZStack(alignment: .bottomLeading) {
-			ArticleImage(url: article.imageURL, tint: BriefingTopic.tint(for: article.topic))
+			ArticleImage(url: article.imageURL)
 			LinearGradient(colors: [.clear, .black.opacity(0.92)], startPoint: .center, endPoint: .bottom)
 			VStack(alignment: .leading, spacing: 6) {
 				Text(article.metaLine)
-					.font(.footnote.weight(.semibold))
+					.font(BriefingFont.meta)
 					.foregroundStyle(Color(white: 0.8))
 				Text(article.displayTitle)
-					.font(.title2.weight(.heavy))
+					.font(BriefingFont.sectionTitle)
 					.foregroundStyle(.white)
 					.multilineTextAlignment(.leading)
 				if let first = article.bullets.first {
 					Text(first)
-						.font(.subheadline)
-						.foregroundStyle(Color(white: 0.88))
+						.font(BriefingFont.detail)
+						.foregroundStyle(BriefingStyle.bodyText)
 						.lineLimit(2)
 				}
 			}
 			.padding(18)
 		}
 		.frame(height: 440)
-		.clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+		.clipShape(RoundedRectangle(cornerRadius: BriefingStyle.cornerRadius, style: .continuous))
 	}
 }

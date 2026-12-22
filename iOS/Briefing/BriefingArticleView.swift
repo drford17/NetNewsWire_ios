@@ -48,14 +48,10 @@ struct BriefingArticleView: View {
 	@State private var showOriginal = false
 	@State private var isTranslated = false
 
-	private var tint: Color {
-		BriefingTopic.tint(for: article.topic)
-	}
-
 	var body: some View {
 		ScrollView {
 			VStack(alignment: .leading, spacing: 0) {
-				ArticleImage(url: article.imageURL, tint: tint)
+				ArticleImage(url: article.imageURL)
 					.aspectRatio(4 / 3, contentMode: .fit)
 					.overlay(alignment: .bottom) {
 						LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom)
@@ -66,23 +62,22 @@ struct BriefingArticleView: View {
 					HStack(spacing: 6) {
 						if let topic = article.topic {
 							Text(topic)
-								.textCase(.uppercase)
-								.foregroundStyle(tint)
-								.fontWeight(.heavy)
+								.foregroundStyle(.white)
+								.fontWeight(.semibold)
 						}
 						Text(article.metaLine)
 							.foregroundStyle(BriefingStyle.secondaryText)
 							.lineLimit(1)
 					}
-					.font(.footnote.weight(.semibold))
+					.font(BriefingFont.meta)
 
 					Text(article.displayTitle)
-						.font(.system(size: 28, weight: .heavy))
+						.font(BriefingFont.articleTitle)
 						.foregroundStyle(.white)
 						.fixedSize(horizontal: false, vertical: true)
 					if let original = article.originalTitle {
 						Text(original)
-							.font(.subheadline)
+							.font(BriefingFont.detail)
 							.foregroundStyle(BriefingStyle.secondaryText)
 							.fixedSize(horizontal: false, vertical: true)
 					}
@@ -103,19 +98,19 @@ struct BriefingArticleView: View {
 				if !related.isEmpty {
 					VStack(alignment: .leading, spacing: 10) {
 						Text("Mehr dazu")
-							.font(.title3.weight(.heavy))
+							.font(BriefingFont.sectionTitle)
 							.foregroundStyle(.white)
 						VStack(spacing: 0) {
 							ForEach(related) { item in
 								NavigationLink(value: item) {
-									RowCard(article: item, tint: BriefingTopic.tint(for: item.topic))
+									RowCard(article: item)
 								}
 								.buttonStyle(PressableCardStyle())
 								.zoomSource(item.id)
 							}
 						}
 						.background(BriefingStyle.card)
-						.clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+						.clipShape(RoundedRectangle(cornerRadius: BriefingStyle.cornerRadius, style: .continuous))
 					}
 					.padding(.horizontal, 16)
 					.padding(.top, 32)
@@ -194,15 +189,14 @@ struct BriefingArticleView: View {
 				.foregroundStyle(.white)
 				.fixedSize(horizontal: false, vertical: true)
 		case "image":
-			ArticleImage(url: URL(string: block.value), tint: tint)
+			ArticleImage(url: URL(string: block.value))
 				.aspectRatio(3 / 2, contentMode: .fit)
-				.clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+				.clipShape(RoundedRectangle(cornerRadius: BriefingStyle.thumbnailRadius, style: .continuous))
 		default:
 			Text(block.value)
 				.font(.system(size: textSize, weight: .regular))
 				.lineSpacing(textSize * 0.38)
-				.tracking(0.1)
-				.foregroundStyle(Color(white: 0.88))
+				.foregroundStyle(BriefingStyle.bodyText)
 				.fixedSize(horizontal: false, vertical: true)
 				.textSelection(.enabled)
 		}
@@ -216,7 +210,7 @@ struct BriefingArticleView: View {
 				Image(systemName: "character.bubble")
 				Text(showOriginal ? "Original · Auf Deutsch lesen" : "Automatisch übersetzt · Original anzeigen")
 			}
-			.font(.footnote.weight(.semibold))
+			.font(BriefingFont.metaStrong)
 			.foregroundStyle(BriefingStyle.secondaryText)
 		}
 		.buttonStyle(.plain)
@@ -227,7 +221,7 @@ struct BriefingArticleView: View {
 			showReader = true
 		} label: {
 			Label(title, systemImage: "doc.richtext")
-				.font(.body.weight(.semibold))
+				.font(BriefingFont.headline)
 				.frame(maxWidth: .infinity, minHeight: 48)
 		}
 		.buttonStyle(.borderedProminent)
@@ -292,16 +286,16 @@ private struct SummaryBox: View {
 				Image(systemName: "sparkles")
 				Text("Zusammenfassung")
 			}
-			.font(.subheadline.weight(.bold))
+			.font(BriefingFont.headline)
 			.foregroundStyle(BriefingStyle.accent)
 
 			VStack(alignment: .leading, spacing: 8) {
 				ForEach(bullets, id: \.self) { bullet in
 					HStack(alignment: .firstTextBaseline, spacing: 10) {
 						Text("•")
-							.foregroundStyle(BriefingStyle.accent)
+							.foregroundStyle(BriefingStyle.secondaryText)
 						Text(bullet)
-							.font(.body)
+							.font(BriefingFont.body)
 							.foregroundStyle(.white)
 							.fixedSize(horizontal: false, vertical: true)
 					}
@@ -311,11 +305,7 @@ private struct SummaryBox: View {
 		.padding(16)
 		.frame(maxWidth: .infinity, alignment: .leading)
 		.background(BriefingStyle.card)
-		.overlay {
-			RoundedRectangle(cornerRadius: 20, style: .continuous)
-				.strokeBorder(BriefingStyle.accent.opacity(0.25), lineWidth: 1)
-		}
-		.clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+		.clipShape(RoundedRectangle(cornerRadius: BriefingStyle.cornerRadius, style: .continuous))
 	}
 }
 
