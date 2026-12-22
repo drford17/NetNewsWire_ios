@@ -16,6 +16,8 @@ struct FullTextBlock: Decodable, Hashable, Sendable {
 struct FullTextResponse: Decodable, Sendable {
 	let blocks: [FullTextBlock]
 	let translated: Bool?
+	/// True for posts, whose short text is already everything.
+	let complete: Bool?
 }
 
 extension BriefingStore {
@@ -270,7 +272,7 @@ struct BriefingArticleView: View {
 			isTranslated = response.translated ?? false
 			// A short extract is usually a teaser or a paywall stub: use Reader instead.
 			let characters = loaded.filter { $0.type == "paragraph" }.reduce(0) { $0 + $1.value.count }
-			blocks = characters >= 600 ? loaded : []
+			blocks = characters >= 600 || response.complete == true ? loaded : []
 		} catch {
 			blocks = []
 		}

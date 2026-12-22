@@ -49,6 +49,14 @@ struct SidecarArticle: Decodable, Identifiable, Hashable, Sendable {
 		return parts.joined(separator: " · ")
 	}
 
+	/// A post on X, Bluesky or Telegram rather than an article.
+	var isPost: Bool {
+		guard let host = articleURL?.host()?.lowercased() else {
+			return false
+		}
+		return ["x.com", "twitter.com", "bsky.app", "t.me"].contains { host == $0 || host.hasSuffix("." + $0) }
+	}
+
 	/// Austrian news, or an economy story that is about Austria.
 	var isAustrian: Bool {
 		if topic == BriefingTopic.oesterreich.rawValue {
@@ -71,6 +79,9 @@ struct SidecarArticle: Decodable, Identifiable, Hashable, Sendable {
 
 	/// Distinctive word stems of the German AI summary (plus title), used to spot the same story from several sources.
 	var storyTokens: Set<String> {
+		guard !isPost else {
+			return [] // posts are never folded into a news story
+		}
 		let text = (bullets + [title ?? ""]).joined(separator: " ").lowercased()
 		let words = text.split { !$0.isLetter && !$0.isNumber }
 		return Set(words.filter { $0.count >= 5 }.map { String($0.prefix(6)) }).subtracting(Self.stopStems)
@@ -93,15 +104,25 @@ struct SidecarArticle: Decodable, Identifiable, Hashable, Sendable {
 	}
 }
 
-enum BriefingTopic: String, CaseIterable, Identifiable, Hashable, Sendable {
-	case oesterreich = "Österreich"
-	case welt = "Welt"
-	case wirtschaft = "Wirtschaft"
-	case ios = "iOS"
-	case android = "Android"
-	case kodi = "Kodi"
+/// A section of the app. Every FreshRSS folder is one, so new folders appear by themselves.
+struct BriefingTopic: RawRepresentable, Identifiable, Hashable, Sendable {
+	let rawValue: String
+
+	static let oesterreich = BriefingTopic(rawValue: "Österreich")
+	static let welt = BriefingTopic(rawValue: "Welt")
+	static let wirtschaft = BriefingTopic(rawValue: "Wirtschaft")
+
+	/// These lead the page in this order; all others follow alphabetically.
+	private static let leading: [BriefingTopic] = [.oesterreich, .welt, .wirtschaft]
+	private static let hidden: Set<String> = ["Sonstiges"]
 
 	var id: String { rawValue }
+
+	static func sorted(_ names: Set<String>) -> [BriefingTopic] {
+		let others = names.subtracting(leading.map(\.rawValue)).subtracting(hidden)
+			.sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+		return leading + others.map { BriefingTopic(rawValue: $0) }
+	}
 }
 
 @MainActor
@@ -150,6 +171,13 @@ final class BriefingStore {
 	/// The most important stories from the rest of the world.
 	var globalBriefing: [SidecarArticle] {
 		Array(articles.filter { !$0.isAustrian && ($0.topic == BriefingTopic.welt.rawValue || $0.topic == BriefingTopic.wirtschaft.rawValue) }.prefix(5))
+	}
+
+	/// Sections that have something to show, Austria first.
+	var topics: [BriefingTopic] {
+		BriefingTopic.sorted(Set(articles.compactMap(\.topic))).filter { topic in
+			!articles(for: topic).isEmpty || (topic == .wirtschaft && !(extras?.markets ?? []).isEmpty)
+		}
 	}
 
 	/// Each story belongs to exactly one section.
@@ -229,13 +257,7 @@ final class BriefingStore {
 			isLoading = false
 		}
 		do {
-			// Austria is asked for separately: its stories score lower and could drop out of the overall top 200.
-			async let everything = fetch(hours: 36, limit: 200, topic: nil, unread: true)
-			async let austria = fetch(hours: 36, limit: 60, topic: BriefingTopic.oesterreich.rawValue, unread: true)
-			var merged = try await everything
-			let known = Set(merged.map(\.url))
-			merged += ((try? await austria) ?? []).filter { !known.contains($0.url) }
-			let curated = Self.curate(merged)
+			let curated = Self.curate(try await fetch(hours: 36, limit: 150, topic: nil, unread: true, perTopic: 20))
 			articles = curated.stories
 			coverage = curated.coverage
 			errorMessage = nil
@@ -246,7 +268,7 @@ final class BriefingStore {
 		}
 	}
 
-	func fetch(hours: Int, limit: Int, topic: String?, unread: Bool = false) async throws -> [SidecarArticle] {
+	func fetch(hours: Int, limit: Int, topic: String?, unread: Bool = false, perTopic: Int = 0) async throws -> [SidecarArticle] {
 		guard var components = URLComponents(string: serverURL) else {
 			throw URLError(.badURL)
 		}
@@ -260,6 +282,9 @@ final class BriefingStore {
 		}
 		if unread {
 			queryItems.append(URLQueryItem(name: "unread", value: "true"))
+		}
+		if perTopic > 0 {
+			queryItems.append(URLQueryItem(name: "per_topic", value: String(perTopic)))
 		}
 		components.queryItems = queryItems
 		guard let url = components.url else {

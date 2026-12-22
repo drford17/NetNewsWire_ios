@@ -36,22 +36,31 @@ enum BriefingFont {
 
 extension BriefingTopic {
 
+	/// Picked by words in the folder name, so new folders get a fitting symbol too.
 	var symbol: String {
-		switch self {
-		case .welt:
-			"globe.europe.africa.fill"
-		case .oesterreich:
-			"building.columns.fill"
-		case .wirtschaft:
-			"chart.line.uptrend.xyaxis"
-		case .ios:
-			"iphone"
-		case .android:
-			"smartphone"
-		case .kodi:
-			"tv.fill"
-		}
+		let nameWords = rawValue.lowercased().split { !$0.isLetter }.map(String.init)
+		// Short words must match exactly: "ki" is AI, but "Kino" is not.
+		return Self.symbols.first { entry in
+			entry.words.contains { word in
+				nameWords.contains { $0 == word || (word.count > 3 && $0.hasPrefix(word)) }
+			}
+		}?.symbol ?? "folder"
 	}
+
+	private static let symbols: [(words: [String], symbol: String)] = [
+		(["österreich", "wien"], "building.columns"),
+		(["welt", "world", "international"], "globe.europe.africa"),
+		(["wirtschaft", "börse", "finanz"], "chart.line.uptrend.xyaxis"),
+		(["stimmen", "x", "twitter", "bluesky", "social"], "quote.bubble"),
+		(["ios", "apple", "iphone"], "iphone"),
+		(["android", "pixel"], "smartphone"),
+		(["kodi", "film", "serie", "tv"], "tv"),
+		(["selfhost", "server", "netz"], "server.rack"),
+		(["sport", "fußball"], "soccerball"),
+		(["wissen", "science"], "atom"),
+		(["spiel", "gaming"], "gamecontroller"),
+		(["ki", "ai"], "sparkles")
+	]
 }
 
 // MARK: - iOS polish

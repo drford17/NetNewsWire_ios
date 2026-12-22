@@ -173,7 +173,7 @@ private struct LibrarySection: Identifiable {
 		for account in accounts {
 			let folders = (account.sortedFolders ?? []).map { folder in
 				LibraryItem(id: "\(account.accountID)/folder/\(folder.nameForDisplay)", title: folder.nameForDisplay,
-							symbol: BriefingTopic(rawValue: folder.nameForDisplay)?.symbol ?? "folder",
+							symbol: BriefingTopic(rawValue: folder.nameForDisplay).symbol,
 							unreadCount: folder.unreadCount, sidebarItem: folder)
 			}
 			let feeds = account.topLevelFeeds

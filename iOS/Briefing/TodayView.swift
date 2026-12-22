@@ -20,6 +20,11 @@ struct TodayView: View {
 				VStack(alignment: .leading, spacing: 0) {
 					header
 
+					if store.topics.count > 1 {
+						TopicBar(topics: store.topics)
+							.padding(.top, 12)
+					}
+
 					if let message = store.errorMessage {
 						StatusCard(message: message, onSettings: onSettings)
 							.padding(.horizontal, 16)
@@ -37,13 +42,9 @@ struct TodayView: View {
 					.padding(.horizontal, 16)
 					.padding(.top, 14)
 
-					ForEach(BriefingTopic.allCases) { topic in
-						let items = store.articles(for: topic)
-						let markets = topic == .wirtschaft ? store.extras : nil
-						if !items.isEmpty || !(markets?.markets ?? []).isEmpty {
-							TopicSection(topic: topic, articles: items, extras: markets)
-								.padding(.top, 32)
-						}
+					ForEach(store.topics) { topic in
+						TopicSection(topic: topic, articles: store.articles(for: topic), extras: topic == .wirtschaft ? store.extras : nil)
+							.padding(.top, 32)
 					}
 
 					if store.isLoading && store.articles.isEmpty {
@@ -113,6 +114,31 @@ struct TodayView: View {
 		}
 		.padding(.horizontal, 20)
 		.padding(.top, 4)
+	}
+}
+
+/// Shortcuts to every section, so the page stays quick to use however many folders there are.
+private struct TopicBar: View {
+	let topics: [BriefingTopic]
+
+	var body: some View {
+		ScrollView(.horizontal) {
+			HStack(spacing: 8) {
+				ForEach(topics) { topic in
+					NavigationLink(value: topic) {
+						Text(topic.rawValue)
+							.font(BriefingFont.tileTitle)
+							.foregroundStyle(.white)
+							.padding(.horizontal, 14)
+							.frame(minHeight: 36)
+							.background(BriefingStyle.card, in: Capsule())
+					}
+					.buttonStyle(PressableCardStyle())
+				}
+			}
+		}
+		.scrollIndicators(.hidden)
+		.contentMargins(.horizontal, 16, for: .scrollContent)
 	}
 }
 
