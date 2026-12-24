@@ -57,6 +57,14 @@ struct SidecarArticle: Decodable, Identifiable, Hashable, Sendable {
 		return ["x.com", "twitter.com", "bsky.app", "t.me"].contains { host == $0 || host.hasSuffix("." + $0) }
 	}
 
+	/// ORF.at and its regional sites: the main source for Austria.
+	var isORF: Bool {
+		guard let host = articleURL?.host()?.lowercased() else {
+			return false
+		}
+		return host == "orf.at" || host.hasSuffix(".orf.at")
+	}
+
 	/// Austrian news, or an economy story that is about Austria.
 	var isAustrian: Bool {
 		if topic == BriefingTopic.oesterreich.rawValue {
@@ -148,6 +156,9 @@ final class BriefingStore {
 	private(set) var articles: [SidecarArticle] = []
 	/// Other sources covering the same story, keyed by the story's lead article.
 	private var coverage: [String: [SidecarArticle]] = [:]
+	/// The full list of every section opened so far, so switching back and forth is instant.
+	private var pages: [BriefingTopic: [SidecarArticle]] = [:]
+	private var pageDates: [BriefingTopic: Date] = [:]
 	private(set) var isLoading = false
 	private(set) var errorMessage: String?
 	private(set) var extras: BriefingExtras?
@@ -163,9 +174,12 @@ final class BriefingStore {
 		!token.isEmpty && URL(string: serverURL) != nil
 	}
 
-	/// Everything about Austria, including economy stories that mention it.
+	/// The most important stories about Austria, preferably as told by ORF.
 	var austrianBriefing: [SidecarArticle] {
-		Array(articles(for: .oesterreich).prefix(4))
+		func rank(_ article: SidecarArticle) -> Int {
+			(article.priority ?? 0) + (article.isORF ? 25 : 0)
+		}
+		return Array(articles.filter(\.isAustrian).sorted { rank($0) > rank($1) }.prefix(4))
 	}
 
 	/// The most important stories from the rest of the world.
@@ -183,9 +197,45 @@ final class BriefingStore {
 	/// Each story belongs to exactly one section.
 	func articles(for topic: BriefingTopic) -> [SidecarArticle] {
 		if topic == .oesterreich {
-			return articles.filter(\.isAustrian)
+			return pages[topic] ?? Self.latestFirst(articles.filter(\.isAustrian))
 		}
 		return articles.filter { $0.topic == topic.rawValue && !$0.isAustrian }
+	}
+
+	/// ORF from new to old, like on orf.at, then the other sources from new to old.
+	private static func latestFirst(_ list: [SidecarArticle]) -> [SidecarArticle] {
+		list.sorted { first, second in
+			if first.isORF != second.isORF {
+				return first.isORF
+			}
+			return (first.published ?? 0) > (second.published ?? 0)
+		}
+	}
+
+	/// Everything in a section: Austria by time, the others by importance.
+	func page(for topic: BriefingTopic) -> [SidecarArticle] {
+		pages[topic] ?? articles(for: topic)
+	}
+
+	func loadPage(_ topic: BriefingTopic, ifOlderThan age: TimeInterval = 0) async throws {
+		if let date = pageDates[topic], Date.now.timeIntervalSince(date) < age {
+			return
+		}
+		if topic == .oesterreich {
+			let raw = try await fetch(hours: 48, limit: 200, topic: topic.rawValue)
+			let known = Set(raw.map(\.id))
+			let economy = articles.filter { $0.isAustrian && !known.contains($0.id) }
+			// ORF comes first here, so it leads every story that several sources cover.
+			store(Self.curate(Self.latestFirst(raw + economy)), for: topic)
+		} else {
+			store(Self.curate(try await fetch(hours: 72, limit: 80, topic: topic.rawValue)), for: topic)
+		}
+	}
+
+	private func store(_ curated: (stories: [SidecarArticle], coverage: [String: [SidecarArticle]]), for topic: BriefingTopic) {
+		pages[topic] = curated.stories
+		pageDates[topic] = .now
+		coverage.merge(curated.coverage) { _, new in new }
 	}
 
 	/// Other sources on the same story first, then more from the same topic.
@@ -241,7 +291,7 @@ final class BriefingStore {
 
 	/// Loads again only after a few minutes, so the page does not reshuffle each time an article is closed.
 	func refreshIfStale() async {
-		guard !isLoading, Date.now.timeIntervalSince(lastRefresh) > 5 * 60 else {
+		guard !isLoading, Date.now.timeIntervalSince(lastRefresh) > 3 * 60 else {
 			return
 		}
 		await refresh()
@@ -257,9 +307,15 @@ final class BriefingStore {
 			isLoading = false
 		}
 		do {
-			let curated = Self.curate(try await fetch(hours: 36, limit: 150, topic: nil, unread: true, perTopic: 20))
-			articles = curated.stories
+			let raw = try await fetch(hours: 36, limit: 150, topic: nil, unread: true, perTopic: 20)
+			// ORF goes first when stories are folded together, so it leads the Austrian ones.
+			let austrianORF = raw.filter { $0.isORF && $0.isAustrian }
+			let others = raw.filter { !($0.isORF && $0.isAustrian) }
+			let curated = Self.curate(austrianORF + others)
+			articles = curated.stories.sorted { ($0.priority ?? 0) > ($1.priority ?? 0) }
 			coverage = curated.coverage
+			pageDates = [:]
+			try? await loadPage(.oesterreich)
 			errorMessage = nil
 			extras = try? await fetchExtras()
 			lastRefresh = .now

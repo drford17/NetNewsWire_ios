@@ -2,73 +2,74 @@
 //  TodayView.swift
 //  NetNewsWire-iOS
 //
-//  "Heute": AI briefing, top story and topic sections with photos (Apple News layout, always dark).
+//  "Heute": a glass row of topics on top, as in Apple Health, with the overview or one topic below.
 //
 
 import SwiftUI
 
 struct TodayView: View {
 	let store: BriefingStore
+	/// Counts taps on the open tab: back to the overview.
+	let homeTaps: Int
 	let onSettings: () -> Void
 
 	@Environment(\.scenePhase) private var scenePhase
 	@Namespace private var zoom
+	/// Nothing selected means the overview.
+	@State private var selection: BriefingTopic?
+	@State private var position = ScrollPosition(edge: .top)
+
+	private static let overviewGlow = Color(red: 0.37, green: 0.48, blue: 1)
 
 	var body: some View {
 		NavigationStack {
 			ScrollView {
 				VStack(alignment: .leading, spacing: 0) {
-					header
-
-					if store.topics.count > 1 {
-						TopicBar(topics: store.topics)
-							.padding(.top, 12)
-					}
-
 					if let message = store.errorMessage {
 						StatusCard(message: message, onSettings: onSettings)
 							.padding(.horizontal, 16)
-							.padding(.top, 12)
+							.padding(.bottom, 16)
 					}
-
-					VStack(spacing: 12) {
-						if !store.austrianBriefing.isEmpty {
-							BriefingCard(title: "Briefing Österreich", articles: store.austrianBriefing)
-						}
-						if !store.globalBriefing.isEmpty {
-							BriefingCard(title: "Briefing Welt", articles: store.globalBriefing)
-						}
-					}
-					.padding(.horizontal, 16)
-					.padding(.top, 14)
-
-					ForEach(store.topics) { topic in
-						TopicSection(topic: topic, articles: store.articles(for: topic), extras: topic == .wirtschaft ? store.extras : nil)
-							.padding(.top, 32)
-					}
-
-					if store.isLoading && store.articles.isEmpty {
-						SkeletonFeed()
-							.padding(.top, 20)
+					if let selection {
+						TopicPage(topic: selection, store: store)
+					} else {
+						overview
 					}
 				}
+				.id(selection)
+				.padding(.top, 14)
 				.padding(.bottom, 40)
-				.animation(.smooth(duration: 0.35), value: store.articles.map(\.id))
+				.animation(.smooth(duration: 0.35), value: store.lastRefresh)
 			}
-			.softScrollEdge()
-			.sensoryFeedback(.impact(weight: .light), trigger: store.lastRefresh)
-			.background(Color.black.ignoresSafeArea())
-			.scrollContentBackground(.hidden)
-			// Keeps the clock readable while photos scroll underneath.
-			.safeAreaInset(edge: .top, spacing: 0) {
-				Color.clear
-					.frame(height: 0)
-					.background(.black.opacity(0.85))
+			.scrollIndicators(.hidden)
+			.scrollPosition($position)
+			.onChange(of: selection) {
+				position.scrollTo(edge: .top)
 			}
-			.toolbar(.hidden, for: .navigationBar)
+			.onChange(of: homeTaps) {
+				if selection == nil {
+					withAnimation {
+						position.scrollTo(edge: .top)
+					}
+				} else {
+					select(nil)
+				}
+			}
+			// Attached before the topic row, otherwise the row could be pulled down too.
 			.refreshable {
 				await store.refresh()
 			}
+			.topBar {
+				TopicRow(topics: store.topics, store: store, selection: selection) { topic in
+					select(topic)
+				}
+			}
+			.background {
+				glow
+			}
+			.sensoryFeedback(.impact(weight: .light), trigger: store.lastRefresh)
+			.sensoryFeedback(.selection, trigger: selection)
+			.toolbar(.hidden, for: .navigationBar)
 			.task {
 				await store.refreshIfStale()
 			}
@@ -86,11 +87,55 @@ struct TodayView: View {
 			.navigationDestination(for: BriefingLine.self) { line in
 				BriefingArticleView(article: line.article, related: store.related(to: line.article), store: store)
 			}
-			.navigationDestination(for: BriefingTopic.self) { topic in
-				TopicView(topic: topic, store: store)
-			}
 		}
 		.environment(\.zoomNamespace, zoom)
+	}
+
+	private func select(_ topic: BriefingTopic?) {
+		withAnimation(.snappy) {
+			selection = topic
+		}
+	}
+
+	/// The topic's colour shines softly behind the top of the page.
+	private var glow: some View {
+		ZStack(alignment: .top) {
+			Color.black
+			RadialGradient(colors: [(selection?.color ?? Self.overviewGlow).opacity(0.32), .clear],
+						   center: UnitPoint(x: 0.5, y: 0.22), startRadius: 10, endRadius: 420)
+				.frame(height: 620)
+		}
+		.ignoresSafeArea()
+		.animation(.easeInOut(duration: 0.35), value: selection)
+	}
+
+	private var overview: some View {
+		VStack(alignment: .leading, spacing: 0) {
+			header
+
+			VStack(spacing: 12) {
+				if !store.austrianBriefing.isEmpty {
+					BriefingCard(title: "Briefing Österreich", articles: store.austrianBriefing)
+				}
+				if !store.globalBriefing.isEmpty {
+					BriefingCard(title: "Briefing Welt", articles: store.globalBriefing)
+				}
+			}
+			.padding(.horizontal, 16)
+			.padding(.top, 14)
+
+			ForEach(store.topics) { topic in
+				TopicSection(topic: topic, articles: store.articles(for: topic), extras: topic == .wirtschaft ? store.extras : nil) {
+					select(topic)
+				}
+				.padding(.top, 32)
+			}
+
+			if store.isLoading && store.articles.isEmpty {
+				SkeletonFeed()
+					.padding(.top, 20)
+			}
+		}
 	}
 
 	/// Date and weather share one line above the title.
@@ -117,28 +162,106 @@ struct TodayView: View {
 	}
 }
 
-/// Shortcuts to every section, so the page stays quick to use however many folders there are.
-private struct TopicBar: View {
+/// The row of topics on top. It stays in place while the page below changes.
+private struct TopicRow: View {
 	let topics: [BriefingTopic]
+	let store: BriefingStore
+	let selection: BriefingTopic?
+	let onSelect: (BriefingTopic?) -> Void
+
+	private static let overviewID = "overview"
 
 	var body: some View {
-		ScrollView(.horizontal) {
-			HStack(spacing: 8) {
-				ForEach(topics) { topic in
-					NavigationLink(value: topic) {
-						Text(topic.rawValue)
-							.font(BriefingFont.tileTitle)
-							.foregroundStyle(.white)
-							.padding(.horizontal, 14)
-							.frame(minHeight: 36)
-							.background(BriefingStyle.card, in: Capsule())
+		ScrollViewReader { proxy in
+			ScrollView(.horizontal) {
+				GlassGroup {
+					HStack(spacing: 8) {
+						TopicChip(title: nil, value: nil, isSelected: selection == nil) {
+							onSelect(nil)
+						} icon: {
+							Image(systemName: "sparkles")
+								.foregroundStyle(LinearGradient(colors: [.pink, .purple, .blue], startPoint: .topLeading, endPoint: .bottomTrailing))
+						}
+						.id(Self.overviewID)
+						ForEach(topics) { topic in
+							TopicChip(title: topic.rawValue, value: value(for: topic), isSelected: selection == topic) {
+								onSelect(topic)
+							} icon: {
+								Image(systemName: topic.symbol)
+									.foregroundStyle(topic.color)
+							}
+							.id(topic.id)
+						}
 					}
-					.buttonStyle(PressableCardStyle())
+					.padding(.horizontal, 16)
+					.padding(.vertical, 6)
+				}
+			}
+			.scrollIndicators(.hidden)
+			.scrollClipDisabled()
+			.scrollBounceBehavior(.basedOnSize, axes: .vertical)
+			.frame(minHeight: 68)
+			.fixedSize(horizontal: false, vertical: true)
+			.onChange(of: selection) { _, topic in
+				withAnimation {
+					proxy.scrollTo(topic?.id ?? Self.overviewID, anchor: .center)
 				}
 			}
 		}
-		.scrollIndicators(.hidden)
-		.contentMargins(.horizontal, 16, for: .scrollContent)
+	}
+
+	/// The ATX for the economy, otherwise how fresh the newest story is.
+	private func value(for topic: BriefingTopic) -> String? {
+		if topic == .wirtschaft, let quotes = store.extras?.markets,
+		   let quote = quotes.first(where: { $0.name.localizedCaseInsensitiveContains("ATX") }) ?? quotes.first {
+			let change = (quote.changePct / 100).formatted(.percent.precision(.fractionLength(1)).sign(strategy: .always(includingZero: false)).locale(Locale(identifier: "de_AT")))
+			return "\(quote.name) \(change)"
+		}
+		guard let newest = store.articles(for: topic).compactMap(\.published).max() else {
+			return nil
+		}
+		var style = Date.RelativeFormatStyle(presentation: .numeric, unitsStyle: .abbreviated)
+		style.locale = Locale(identifier: "de_AT")
+		return style.format(min(Date(timeIntervalSince1970: TimeInterval(newest)), .now))
+	}
+}
+
+private struct TopicChip<Icon: View>: View {
+	let title: String?
+	let value: String?
+	let isSelected: Bool
+	let action: () -> Void
+	@ViewBuilder let icon: Icon
+
+	var body: some View {
+		Button(action: action) {
+			HStack(spacing: 9) {
+				icon
+					.font(.title3)
+					.frame(width: 30, height: 30)
+				if let title {
+					VStack(alignment: .leading, spacing: 1) {
+						Text(title)
+							.font(BriefingFont.metaStrong)
+							.foregroundStyle(.white)
+						if let value {
+							Text(value)
+								.font(.caption)
+								.foregroundStyle(.white.opacity(0.75))
+						}
+					}
+					.lineLimit(1)
+				}
+			}
+			.padding(.horizontal, 12)
+			.frame(minHeight: 54)
+			.contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+			.glassTile(isSelected: isSelected)
+		}
+		.buttonStyle(.plain)
+		.accessibilityLabel(Text(title ?? "Übersicht"))
+		.accessibilityValue(Text(value ?? ""))
+		.accessibilityAddTraits(isSelected ? .isSelected : [])
 	}
 }
 
@@ -190,15 +313,20 @@ private struct BriefingCard: View {
 	}
 }
 
-/// One topic: title, large lead story (Österreich and Welt), two photo tiles, then rows with thumbnails.
+/// One topic on the overview: title, large lead story (Österreich and Welt), two photo tiles, then rows with thumbnails.
+/// Österreich keeps its order by time, so the newest report always leads.
 private struct TopicSection: View {
 	let topic: BriefingTopic
 	let articles: [SidecarArticle]
 	let extras: BriefingExtras?
+	let onOpen: () -> Void
 
-	/// The most important story with a photo among the first three.
+	/// The newest report for Austria; for the world the most important story with a photo among the first three.
 	private var lead: SidecarArticle? {
-		guard topic == .oesterreich || topic == .welt else {
+		if topic == .oesterreich {
+			return articles.first
+		}
+		guard topic == .welt else {
 			return nil
 		}
 		return articles.prefix(3).first { $0.imageURL != nil }
@@ -206,18 +334,21 @@ private struct TopicSection: View {
 
 	/// Photo tiles come in pairs and only for articles that have a photo.
 	private var tiles: [SidecarArticle] {
+		guard topic != .oesterreich else {
+			return []
+		}
 		let withPhoto = articles.filter { $0.imageURL != nil && $0.id != lead?.id }
 		return withPhoto.count >= 2 ? Array(withPhoto.prefix(2)) : []
 	}
 
 	private var rows: [SidecarArticle] {
 		let shown = Set(tiles.map(\.id) + [lead?.id].compactMap { $0 })
-		return Array(articles.filter { !shown.contains($0.id) }.prefix(3))
+		return Array(articles.filter { !shown.contains($0.id) }.prefix(topic == .oesterreich ? 5 : 3))
 	}
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 12) {
-			NavigationLink(value: topic) {
+			Button(action: onOpen) {
 				HStack(spacing: 6) {
 					SectionTitle(title: topic.rawValue)
 					Image(systemName: "chevron.right")
@@ -255,22 +386,7 @@ private struct TopicSection: View {
 			}
 
 			if !rows.isEmpty {
-				VStack(spacing: 0) {
-					ForEach(Array(rows.enumerated()), id: \.element.id) { index, article in
-						if index > 0 {
-							Divider()
-								.overlay(BriefingStyle.separator)
-								.padding(.leading, 12)
-						}
-						NavigationLink(value: article) {
-							RowCard(article: article)
-						}
-						.buttonStyle(PressableCardStyle())
-						.zoomSource(article.id)
-					}
-				}
-				.background(BriefingStyle.card)
-				.clipShape(RoundedRectangle(cornerRadius: BriefingStyle.cornerRadius, style: .continuous))
+				RowList(articles: rows)
 			}
 		}
 		.padding(.horizontal, 16)

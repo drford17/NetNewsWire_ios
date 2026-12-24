@@ -2,18 +2,104 @@
 //  TopicView.swift
 //  NetNewsWire-iOS
 //
-//  One topic as a magazine page: cover story, photo grid, then the rest as rows.
+//  One topic as a full page below the topic row.
 //
 
 import SwiftUI
 
-struct TopicView: View {
+struct TopicPage: View {
 	let topic: BriefingTopic
 	let store: BriefingStore
 
-	@State private var articles: [SidecarArticle] = []
 	@State private var errorMessage: String?
-	@State private var isLoading = true
+
+	private var articles: [SidecarArticle] {
+		store.page(for: topic)
+	}
+
+	var body: some View {
+		VStack(alignment: .leading, spacing: 12) {
+			VStack(alignment: .leading, spacing: 4) {
+				Text(topic.rawValue)
+					.font(BriefingFont.screenTitle)
+					.foregroundStyle(.white)
+				Text(topic == .oesterreich ? "Neueste zuerst" : "Sortiert nach Wichtigkeit")
+					.font(BriefingFont.detail)
+					.foregroundStyle(BriefingStyle.secondaryText)
+			}
+			.padding(.horizontal, 4)
+			.padding(.bottom, 6)
+
+			if let errorMessage {
+				Text(errorMessage)
+					.font(BriefingFont.detail)
+					.foregroundStyle(BriefingStyle.secondaryText)
+			}
+
+			if topic == .wirtschaft, let extras = store.extras, !(extras.markets ?? []).isEmpty {
+				MarketsList(extras: extras)
+			}
+
+			if topic == .oesterreich {
+				NewsTicker(articles: articles)
+			} else {
+				Magazine(articles: articles)
+			}
+
+			if articles.isEmpty && errorMessage == nil {
+				ProgressView()
+					.frame(maxWidth: .infinity)
+					.padding(.top, 40)
+			}
+		}
+		.padding(.horizontal, 16)
+		.task(id: store.lastRefresh) {
+			do {
+				try await store.loadPage(topic, ifOlderThan: 60)
+				errorMessage = nil
+			} catch is CancellationError {
+				return
+			} catch {
+				if (error as? URLError)?.code != .cancelled {
+					errorMessage = error.localizedDescription
+				}
+			}
+		}
+	}
+}
+
+/// Like orf.at: the newest ORF report on top, then all others by time. Other sources follow below.
+private struct NewsTicker: View {
+	let articles: [SidecarArticle]
+
+	var body: some View {
+		let orf = articles.filter(\.isORF)
+		let others = articles.filter { !$0.isORF }
+
+		if let newest = orf.first {
+			NavigationLink(value: newest) {
+				HeroCard(article: newest)
+			}
+			.buttonStyle(PressableCardStyle())
+			.zoomSource(newest.id)
+		}
+		if orf.count > 1 {
+			RowList(articles: Array(orf.dropFirst()))
+		}
+		if !others.isEmpty {
+			if !orf.isEmpty {
+				SectionTitle(title: "Weitere Quellen")
+					.padding(.top, 20)
+					.padding(.horizontal, 4)
+			}
+			RowList(articles: others)
+		}
+	}
+}
+
+/// Cover story, photo grid, then the rest as rows.
+private struct Magazine: View {
+	let articles: [SidecarArticle]
 
 	private var grid: [SidecarArticle] {
 		Array(articles.dropFirst().filter { $0.imageURL != nil }.prefix(4))
@@ -25,95 +111,33 @@ struct TopicView: View {
 	}
 
 	var body: some View {
-		ScrollView {
-			VStack(alignment: .leading, spacing: 12) {
-				VStack(alignment: .leading, spacing: 6) {
-					Text(topic.rawValue)
-						.font(BriefingFont.screenTitle)
-						.foregroundStyle(.white)
-					Text("Sortiert nach Wichtigkeit")
-						.font(BriefingFont.detail)
-						.foregroundStyle(BriefingStyle.secondaryText)
-				}
-				.padding(.horizontal, 4)
-				.padding(.bottom, 6)
-
-				if let errorMessage {
-					Text(errorMessage)
-						.foregroundStyle(BriefingStyle.secondaryText)
-				}
-
-				if topic == .wirtschaft, let extras = store.extras, !(extras.markets ?? []).isEmpty {
-					MarketsList(extras: extras)
-				}
-
-				if let cover = articles.first {
-					NavigationLink(value: cover) {
-						CoverCard(article: cover)
-					}
-					.buttonStyle(PressableCardStyle())
-					.zoomSource(cover.id)
-				}
-
-				if !grid.isEmpty {
-					TwoColumnGrid(grid) { article in
-						NavigationLink(value: article) {
-							TileCard(article: article)
-						}
-						.buttonStyle(PressableCardStyle())
-						.zoomSource(article.id)
-					}
-				}
-
-				if !rows.isEmpty {
-					Text("Weitere Meldungen")
-						.font(BriefingFont.cardTitle)
-						.foregroundStyle(.white)
-						.padding(.top, 14)
-						.padding(.horizontal, 4)
-					VStack(spacing: 0) {
-						ForEach(rows) { article in
-							NavigationLink(value: article) {
-								RowCard(article: article)
-							}
-							.buttonStyle(PressableCardStyle())
-							.zoomSource(article.id)
-						}
-					}
-					.background(BriefingStyle.card)
-					.clipShape(RoundedRectangle(cornerRadius: BriefingStyle.cornerRadius, style: .continuous))
-				}
-
-				if isLoading && articles.isEmpty {
-					ProgressView()
-						.frame(maxWidth: .infinity)
-						.padding(.top, 40)
+		if let cover = articles.first {
+			NavigationLink(value: cover) {
+				if cover.imageURL == nil {
+					HeroCard(article: cover)
+				} else {
+					CoverCard(article: cover)
 				}
 			}
-			.padding(16)
+			.buttonStyle(PressableCardStyle())
+			.zoomSource(cover.id)
 		}
-		.background(Color.black.ignoresSafeArea())
-		.softScrollEdge()
-		.animation(.smooth(duration: 0.35), value: articles.map(\.id))
-		.navigationBarTitleDisplayMode(.inline)
-		.refreshable {
-			await load()
-		}
-		.task {
-			await load()
-		}
-	}
 
-	private func load() async {
-		isLoading = true
-		defer {
-			isLoading = false
+		if !grid.isEmpty {
+			TwoColumnGrid(grid) { article in
+				NavigationLink(value: article) {
+					TileCard(article: article)
+				}
+				.buttonStyle(PressableCardStyle())
+				.zoomSource(article.id)
+			}
 		}
-		do {
-			articles = BriefingStore.curate(try await store.fetch(hours: 72, limit: 80, topic: topic.rawValue)).stories
-			errorMessage = nil
-		} catch {
-			errorMessage = error.localizedDescription
+
+		if !rows.isEmpty {
+			SectionTitle(title: "Weitere Meldungen")
+				.padding(.top, 20)
+				.padding(.horizontal, 4)
+			RowList(articles: rows)
 		}
 	}
 }

@@ -11,7 +11,8 @@ import SafariServices
 enum BriefingStyle {
 	/// White, like the labels in Apple's own dark apps. Colour is kept for meaning only (prices, weather).
 	static let accent = Color.white
-	static let card = Color(white: 0.11)                             // #1C1C1E
+	/// Slightly see-through, so the page's glow shows on the cards. On black it equals #1C1C1E.
+	static let card = Color.white.opacity(0.11)
 	static let cardRaised = Color(white: 0.17)                       // #2C2C2E
 	static let secondaryText = Color(white: 0.6)
 	static let bodyText = Color(white: 0.85)
@@ -36,30 +37,40 @@ enum BriefingFont {
 
 extension BriefingTopic {
 
-	/// Picked by words in the folder name, so new folders get a fitting symbol too.
-	var symbol: String {
+	var symbol: String { look?.symbol ?? "folder" }
+	/// Colours the symbol in the topic row and the glow behind the page.
+	var color: Color { look?.color ?? Color(white: 0.7) }
+
+	/// Picked by words in the folder name, so new folders get a fitting look too.
+	private var look: Look? {
 		let nameWords = rawValue.lowercased().split { !$0.isLetter }.map(String.init)
 		// Short words must match exactly: "ki" is AI, but "Kino" is not.
-		return Self.symbols.first { entry in
-			entry.words.contains { word in
+		return Self.looks.first { look in
+			look.words.contains { word in
 				nameWords.contains { $0 == word || (word.count > 3 && $0.hasPrefix(word)) }
 			}
-		}?.symbol ?? "folder"
+		}
 	}
 
-	private static let symbols: [(words: [String], symbol: String)] = [
-		(["österreich", "wien"], "building.columns"),
-		(["welt", "world", "international"], "globe.europe.africa"),
-		(["wirtschaft", "börse", "finanz"], "chart.line.uptrend.xyaxis"),
-		(["stimmen", "x", "twitter", "bluesky", "social"], "quote.bubble"),
-		(["ios", "apple", "iphone"], "iphone"),
-		(["android", "pixel"], "smartphone"),
-		(["kodi", "film", "serie", "tv"], "tv"),
-		(["selfhost", "server", "netz"], "server.rack"),
-		(["sport", "fußball"], "soccerball"),
-		(["wissen", "science"], "atom"),
-		(["spiel", "gaming"], "gamecontroller"),
-		(["ki", "ai"], "sparkles")
+	private struct Look {
+		let words: [String]
+		let symbol: String
+		let color: Color
+	}
+
+	private static let looks: [Look] = [
+		Look(words: ["österreich", "wien"], symbol: "building.columns.fill", color: Color(red: 1, green: 0.27, blue: 0.3)),
+		Look(words: ["welt", "world", "international"], symbol: "globe.europe.africa.fill", color: Color(red: 0.3, green: 0.6, blue: 1)),
+		Look(words: ["wirtschaft", "börse", "finanz"], symbol: "chart.line.uptrend.xyaxis", color: Color(red: 0.2, green: 0.82, blue: 0.4)),
+		Look(words: ["stimmen", "x", "twitter", "bluesky", "social"], symbol: "quote.bubble.fill", color: Color(red: 0.4, green: 0.8, blue: 1)),
+		Look(words: ["ios", "apple", "iphone"], symbol: "iphone", color: Color(red: 0.72, green: 0.76, blue: 0.86)),
+		Look(words: ["android", "pixel"], symbol: "smartphone", color: Color(red: 0.55, green: 0.86, blue: 0.35)),
+		Look(words: ["kodi", "film", "serie", "tv"], symbol: "tv.fill", color: Color(red: 0.25, green: 0.78, blue: 0.9)),
+		Look(words: ["selfhost", "server", "netz"], symbol: "server.rack", color: Color(red: 1, green: 0.62, blue: 0.2)),
+		Look(words: ["sport", "fußball"], symbol: "soccerball", color: Color(red: 0.98, green: 0.8, blue: 0.25)),
+		Look(words: ["wissen", "science"], symbol: "atom", color: Color(red: 0.68, green: 0.5, blue: 1)),
+		Look(words: ["spiel", "gaming"], symbol: "gamecontroller.fill", color: Color(red: 0.9, green: 0.45, blue: 0.9)),
+		Look(words: ["ki", "ai"], symbol: "sparkles", color: Color(red: 0.68, green: 0.5, blue: 1))
 	]
 }
 
@@ -99,6 +110,33 @@ extension View {
 		modifier(ZoomSource(id: id))
 	}
 
+	/// Liquid Glass, as on Apple's own bars and buttons; a plain blur before iOS 26.
+	@ViewBuilder
+	func glassTile(isSelected: Bool = false, cornerRadius: CGFloat = 20) -> some View {
+		let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+		if #available(iOS 26.0, *) {
+			self.glassEffect(isSelected ? .regular.tint(.white.opacity(0.22)).interactive() : .regular.interactive(), in: shape)
+		} else {
+			self
+				.background(.white.opacity(isSelected ? 0.2 : 0), in: shape)
+				.background(.ultraThinMaterial, in: shape)
+		}
+	}
+
+	/// A bar that stays on top while the page scrolls away beneath it.
+	@ViewBuilder
+	func topBar(@ViewBuilder _ bar: () -> some View) -> some View {
+		if #available(iOS 26.0, *) {
+			self
+				.scrollEdgeEffectStyle(.hard, for: .top)
+				.safeAreaBar(edge: .top, spacing: 0, content: bar)
+		} else {
+			self.safeAreaInset(edge: .top, spacing: 0) {
+				bar().background(.black)
+			}
+		}
+	}
+
 	/// Soft fade under the toolbar while scrolling (iOS 26 and later).
 	@ViewBuilder
 	func softScrollEdge() -> some View {
@@ -120,7 +158,24 @@ extension View {
 	}
 }
 
+/// Glass shapes that sit close together share one surface (iOS 26 and later).
+struct GlassGroup<Content: View>: View {
+	@ViewBuilder let content: Content
+
+	var body: some View {
+		if #available(iOS 26.0, *) {
+			GlassEffectContainer(spacing: 4) {
+				content
+			}
+		} else {
+			content
+		}
+	}
+}
+
 extension SidecarArticle {
+	var isPlaceholder: Bool { url.hasPrefix("placeholder-") }
+
 	/// Sample content for skeleton cards while loading.
 	static func placeholder(_ index: Int) -> SidecarArticle {
 		SidecarArticle(url: "placeholder-\(index)", feed: "Quelle", title: "Eine Schlagzeile, die zwei Zeilen lang ist",
@@ -193,8 +248,10 @@ struct HeroCard: View {
 
 	var body: some View {
 		VStack(alignment: .leading, spacing: 0) {
-			ArticleImage(url: article.imageURL)
-				.aspectRatio(4 / 3, contentMode: .fit)
+			if article.imageURL != nil || article.isPlaceholder {
+				ArticleImage(url: article.imageURL)
+					.aspectRatio(4 / 3, contentMode: .fit)
+			}
 			VStack(alignment: .leading, spacing: 8) {
 				HStack {
 					Text(article.metaLine)
@@ -276,6 +333,30 @@ struct RowCard: View {
 		}
 		.padding(12)
 		.contentShape(Rectangle())
+	}
+}
+
+/// Rows in one card, divided by thin lines.
+struct RowList: View {
+	let articles: [SidecarArticle]
+
+	var body: some View {
+		VStack(spacing: 0) {
+			ForEach(Array(articles.enumerated()), id: \.element.id) { index, article in
+				if index > 0 {
+					Divider()
+						.overlay(BriefingStyle.separator)
+						.padding(.leading, 12)
+				}
+				NavigationLink(value: article) {
+					RowCard(article: article)
+				}
+				.buttonStyle(PressableCardStyle())
+				.zoomSource(article.id)
+			}
+		}
+		.background(BriefingStyle.card)
+		.clipShape(RoundedRectangle(cornerRadius: BriefingStyle.cornerRadius, style: .continuous))
 	}
 }
 

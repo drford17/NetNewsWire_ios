@@ -20,15 +20,34 @@ struct HomeView: View {
 
 	@State private var store = BriefingStore()
 	@State private var showSettings = false
+	@State private var tab = HomeTab.today
+	/// Counts taps on "Heute" while it is open: back to its start.
+	@State private var todayTaps = 0
+
+	private enum HomeTab {
+		case today
+		case feeds
+	}
+
+	private var tabSelection: Binding<HomeTab> {
+		Binding {
+			tab
+		} set: { newTab in
+			if newTab == .today, tab == .today {
+				todayTaps += 1
+			}
+			tab = newTab
+		}
+	}
 
 	var body: some View {
-		TabView {
-			Tab("Heute", systemImage: "newspaper") {
-				TodayView(store: store) {
+		TabView(selection: tabSelection) {
+			Tab("Heute", systemImage: "newspaper", value: HomeTab.today) {
+				TodayView(store: store, homeTaps: todayTaps) {
 					showSettings = true
 				}
 			}
-			Tab("Feeds", systemImage: "square.stack") {
+			Tab("Feeds", systemImage: "square.stack", value: HomeTab.feeds) {
 				LibraryView(onOpen: onOpen, onManage: onManage, onSearch: onSearch) {
 					showSettings = true
 				}
