@@ -174,6 +174,11 @@ final class BriefingStore {
 		!token.isEmpty && URL(string: serverURL) != nil
 	}
 
+	/// The one story that leads the overview.
+	var topStory: SidecarArticle? {
+		(austrianBriefing + globalBriefing).max { ($0.priority ?? 0) < ($1.priority ?? 0) }
+	}
+
 	/// The most important stories about Austria, preferably as told by ORF.
 	var austrianBriefing: [SidecarArticle] {
 		func rank(_ article: SidecarArticle) -> Int {

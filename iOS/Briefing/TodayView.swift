@@ -114,15 +114,11 @@ struct TodayView: View {
 			header
 
 			VStack(spacing: 12) {
-				if !store.austrianBriefing.isEmpty {
-					BriefingCard(title: "Briefing Österreich", articles: store.austrianBriefing)
-				}
-				if !store.globalBriefing.isEmpty {
-					BriefingCard(title: "Briefing Welt", articles: store.globalBriefing)
-				}
+				BriefingCard(title: "Österreich", topic: .oesterreich, articles: store.austrianBriefing.filter { $0.id != store.topStory?.id })
+				BriefingCard(title: "Welt", topic: .welt, articles: store.globalBriefing.filter { $0.id != store.topStory?.id })
 			}
 			.padding(.horizontal, 16)
-			.padding(.top, 14)
+			.padding(.top, 22)
 
 			ForEach(store.topics) { topic in
 				TopicSection(topic: topic, articles: store.articles(for: topic), extras: topic == .wirtschaft ? store.extras : nil) {
@@ -138,7 +134,7 @@ struct TodayView: View {
 		}
 	}
 
-	/// Date and weather share one line above the title.
+	/// Date and weather share one line; below, the story of the day as one large headline with its summary.
 	private var header: some View {
 		VStack(alignment: .leading, spacing: 0) {
 			HStack(alignment: .center) {
@@ -153,9 +149,29 @@ struct TodayView: View {
 				}
 			}
 			.frame(minHeight: 36)
-			Text("Heute")
-				.font(BriefingFont.screenTitle)
-				.foregroundStyle(.white)
+			if let story = store.topStory {
+				NavigationLink(value: BriefingLine(article: story)) {
+					VStack(alignment: .leading, spacing: 6) {
+						Text(story.displayTitle)
+							.font(BriefingFont.articleTitle)
+							.foregroundStyle(.white)
+						if let summary = story.bullets.first {
+							Text(summary)
+								.font(BriefingFont.lead)
+								.foregroundStyle(BriefingStyle.secondaryText)
+						}
+					}
+					.multilineTextAlignment(.leading)
+					.frame(maxWidth: .infinity, alignment: .leading)
+					.contentShape(Rectangle())
+				}
+				.buttonStyle(PressableCardStyle())
+				.padding(.top, 8)
+			} else {
+				Text("Heute")
+					.font(BriefingFont.screenTitle)
+					.foregroundStyle(.white)
+			}
 		}
 		.padding(.horizontal, 20)
 		.padding(.top, 4)
@@ -242,12 +258,12 @@ private struct TopicChip<Icon: View>: View {
 				if let title {
 					VStack(alignment: .leading, spacing: 1) {
 						Text(title)
-							.font(BriefingFont.metaStrong)
-							.foregroundStyle(.white)
+							.font(.caption)
+							.foregroundStyle(.white.opacity(0.75))
 						if let value {
 							Text(value)
-								.font(.caption)
-								.foregroundStyle(.white.opacity(0.75))
+								.font(BriefingFont.metaStrong)
+								.foregroundStyle(.white)
 						}
 					}
 					.lineLimit(1)
@@ -273,16 +289,23 @@ private struct BriefingLine: Hashable {
 /// The most important stories of one region, one headline each.
 private struct BriefingCard: View {
 	let title: String
+	let topic: BriefingTopic
 	let articles: [SidecarArticle]
 
 	var body: some View {
+		if !articles.isEmpty {
+			card
+		}
+	}
+
+	private var card: some View {
 		VStack(alignment: .leading, spacing: 12) {
 			HStack(spacing: 8) {
-				Image(systemName: "sparkles")
+				Image(systemName: topic.symbol)
 				Text(title)
 			}
 			.font(BriefingFont.headline)
-			.foregroundStyle(.white)
+			.foregroundStyle(topic.color)
 
 			VStack(alignment: .leading, spacing: 10) {
 				ForEach(articles) { article in
